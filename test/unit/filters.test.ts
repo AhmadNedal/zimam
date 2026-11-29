@@ -10,7 +10,7 @@ import {
   toQuery,
   type Context,
 } from '@/lib/filters'
-import { noOne, type Item, type Repo } from '@/types'
+import { noOne, type BranchItem, type Item, type Repo } from '@/types'
 
 const NOW = Date.parse('2026-11-21T12:00:00Z')
 const DAY = 86_400_000
@@ -237,7 +237,7 @@ describe('applyFilters', () => {
   })
 
   it('searches a branch by its name and repository, which has no number', () => {
-    const branch = item('b', { kind: 'branch', title: 'feat/login', number: null })
+    const branch: BranchItem = { ...item('b', { title: 'feat/login' }), kind: 'branch', number: null, checks: null }
     const search = (q: string) => applyFilters([branch], { ...defaultFilters(), q }, ctx).items
     expect(search('feat/login acme/web')).toHaveLength(1)
     expect(search('#0')).toHaveLength(0)

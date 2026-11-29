@@ -8,7 +8,7 @@ import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
 import type { CompareAddress, IssueRef } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { idleStatus, syncKey, Syncer, TICK, type SyncStatus, type SyncStore } from '@/lib/sync'
-import { noOne, type Item, type Me, type Repo, type Workspace } from '@/types'
+import { noOne, type Item, type ListItem, type Me, type Repo, type Workspace } from '@/types'
 
 import { now } from './clock'
 import { activeWorkspace, removeWorkspace } from './settings'
@@ -30,19 +30,19 @@ export const owners = computed(() => new Map([...repos.value.values()].map((repo
 const oneOwner = computed(() => owners.value.size <= 1)
 
 /** Where a listed issue or pull request lives, or null for a branch, or for a repository that isn't loaded. */
-export function itemRef(item: Item): IssueRef | null {
+export function itemRef(item: ListItem): IssueRef | null {
   const repo = repos.value.get(item.repoId)
   return repo && item.number !== null ? { repo: repo.fullName, number: item.number } : null
 }
 
 /** The branches a listed branch compares, from its repository's default branch, or null for any other item. */
-export function itemBranches(item: Item): CompareAddress | null {
+export function itemBranches(item: ListItem): CompareAddress | null {
   const repo = repos.value.get(item.repoId)
   return repo && item.kind === 'branch' ? { repo: repo.fullName, base: null, head: item.title } : null
 }
 
 /** Where a listed issue lives, or null for a pull request or a repository that isn't loaded. */
-export const issueRef = (item: Item): IssueRef | null => (item.kind === 'issue' ? itemRef(item) : null)
+export const issueRef = (item: ListItem): IssueRef | null => (item.kind === 'issue' ? itemRef(item) : null)
 
 export function displayRepo(fullName: string): string {
   return oneOwner.value ? (fullName.split('/')[1] ?? fullName) : fullName
@@ -96,6 +96,11 @@ let opening = 0
 
 /** The open workspace's GitHub client, from the moment it's chosen. */
 export const client = shallowRef<GitHub | null>(null)
+/**
+ * The open workspace's client for what the list reads besides the sync, as the reader's branches: of its own, so what
+ * the reader opens doesn't wait behind it, and neither does the sync.
+ */
+export const backgroundClient = shallowRef<GitHub | null>(null)
 /** The open workspace's GitHub client. Throws without one. */
 export function gitHub(): GitHub {
   if (!client.value) throw new Error('No workspace')
@@ -149,6 +154,7 @@ async function open(ws: Workspace | null) {
   loaded.value = false
   const store = session()
   client.value = ws && createGitHub(ws.token)
+  backgroundClient.value = ws && createGitHub(ws.token)
   if (!ws || !client.value) return
   // The sync asks through a client of its own, with its own requests at a time, so what the reader opens doesn't wait
   // behind a page of the closed history.

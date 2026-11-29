@@ -101,7 +101,7 @@ export function repoRows(
       countsLoading: false,
       weeksLoading: false,
     }
-    tallies.set(repo.id, { row, oldestClosed: { issue: Infinity, pr: Infinity, branch: Infinity } })
+    tallies.set(repo.id, { row, oldestClosed: { issue: Infinity, pr: Infinity } })
   }
   // In an archived repository too, so the counts don't depend on the list's default of active ones.
   const tallied = COUNT_KEYS.map(

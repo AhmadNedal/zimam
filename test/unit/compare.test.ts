@@ -142,7 +142,7 @@ function branchesOf(named: { name: string; at?: string }[], activity: unknown[] 
         errors: [],
       }
     },
-    rest: async (path: string) => {
+    restKept: async (path: string) => {
       asked.rest = path
       if (activity instanceof Error) throw activity
       return activity

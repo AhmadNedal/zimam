@@ -23,9 +23,9 @@ import { now } from '@/stores/clock'
 import { FRESH_MS, itemBranches, itemRef } from '@/stores/data'
 import { settings } from '@/stores/settings'
 import { showCompare, showIssue, showPull } from '@/stores/view'
-import type { Item } from '@/types'
+import type { ListItem } from '@/types'
 
-const props = defineProps<{ item: Item; repoName: string; archived?: boolean; fresh?: boolean; opened?: boolean }>()
+const props = defineProps<{ item: ListItem; repoName: string; archived?: boolean; fresh?: boolean; opened?: boolean }>()
 const emit = defineEmits<{ move: [by: 1 | -1] }>()
 const { t } = useI18n()
 const link = useTemplateRef<HTMLElement>('link')

@@ -1,14 +1,14 @@
 import {
   CHECKS,
   INVOLVEMENTS,
-  ITEM_KINDS,
   ITEM_STATES,
+  LISTED_KINDS,
   MERGES,
   REVIEWS,
   type Checks,
   type Involvement,
-  type Item,
-  type ItemKind,
+  type ListedKind,
+  type ListItem,
   type ItemState,
   type Me,
   type Merge,
@@ -32,7 +32,7 @@ export const statusOf = (repo: Pick<Repo, 'isArchived'> | undefined): RepoStatus
 export const NONE = '-'
 
 export interface Filters {
-  kind: ItemKind[]
+  kind: ListedKind[]
   state: ItemState[]
   status: RepoStatus[]
   owner: string[]
@@ -57,7 +57,7 @@ const FACETS = (Object.keys(defaultFilters()) as (keyof Filters)[]).filter(
 
 /** The values a facet can take, for the facets that have a fixed set. The others take values from the items. */
 export const CHOICES: Partial<Record<Facet, readonly string[]>> = {
-  kind: ITEM_KINDS,
+  kind: LISTED_KINDS,
   state: ITEM_STATES,
   status: REPO_STATUSES,
   me: INVOLVEMENTS,
@@ -203,7 +203,7 @@ interface Facts {
   textRepo?: string
 }
 
-const known = new WeakMap<Item, Facts>()
+const known = new WeakMap<ListItem, Facts>()
 const NOTHING: readonly string[] = []
 
 // The same values make the same lists, shared by every item that has them: a big workspace has tens of thousands.
@@ -225,7 +225,7 @@ function listOf(values: string[]): readonly string[] {
   return list
 }
 
-function factsOf(item: Item): Facts {
+function factsOf(item: ListItem): Facts {
   let facts = known.get(item)
   if (facts) return facts
   facts = {
@@ -250,7 +250,7 @@ function factsOf(item: Item): Facts {
 }
 
 /** When an item was last updated and opened, in milliseconds. */
-export function timesOf(item: Item): { updated: number; created: number } {
+export function timesOf(item: ListItem): { updated: number; created: number } {
   return factsOf(item)
 }
 
@@ -279,7 +279,7 @@ interface Pass {
 
 const passOf = (ctx: Context): Pass => ({ ctx, login: ctx.me.login?.toLowerCase() ?? null })
 
-function facetValues(item: Item, facts: Facts, pass: Pass): Values {
+function facetValues(item: ListItem, facts: Facts, pass: Pass): Values {
   if (facts.context === pass.ctx && facts.all) return facts.all
   const { values } = facts
   const repo = repoOf(pass.ctx.repos.get(item.repoId))
@@ -302,7 +302,7 @@ function facetValues(item: Item, facts: Facts, pass: Pass): Values {
   return facts.all
 }
 
-function involvement(item: Item, facts: Facts, { login, ctx }: Pass): readonly Involvement[] {
+function involvement(item: ListItem, facts: Facts, { login, ctx }: Pass): readonly Involvement[] {
   if (!login) return []
   const values: Involvement[] = []
   if (ctx.me.requested.has(item.id) && item.state === 'open') values.push('review')
@@ -343,6 +343,7 @@ const IS: Record<string, [Facet, string]> = {
   merged: ['state', 'merged'],
   issue: ['kind', 'issue'],
   pr: ['kind', 'pr'],
+  branch: ['kind', 'branch'],
   draft: ['review', 'draft'],
   archived: ['status', 'archived'],
   conflicting: ['merge', 'conflicts'],
@@ -385,7 +386,7 @@ export function parseSearch(q: string): Search {
 }
 
 // An item's title, number, repository and labels: what a search's words look for.
-function matchesText(item: Item, facts: Facts, terms: string[], ctx: Context): boolean {
+function matchesText(item: ListItem, facts: Facts, terms: string[], ctx: Context): boolean {
   if (!terms.length) return true
   // A repository renamed keeps its items as they were, so the text is made again once its name isn't the one it holds.
   const repo = ctx.repos.get(item.repoId)?.fullName ?? ''
@@ -447,13 +448,13 @@ function failure(values: Values, plan: Plan): Facet | null | false {
 const passes = (values: Values, plan: Plan) =>
   plan.picked.every(([facet, wanted]) => values[facet].some((value) => wanted.has(value)))
 
-const matches = (item: Item, facts: Facts, values: Values, plan: Plan, ctx: Context) =>
+const matches = (item: ListItem, facts: Facts, values: Values, plan: Plan, ctx: Context) =>
   passes(values, plan) &&
   matchesText(item, facts, plan.search.terms, ctx) &&
   matchesQualifiers(values, plan.search, ctx)
 
 interface Result {
-  items: Item[]
+  items: ListItem[]
   counts: Record<Facet, Map<string, number>>
 }
 
@@ -462,11 +463,11 @@ function tally(counts: Map<string, number>, values: readonly string[]) {
 }
 
 // A value's count is how many items would match if it were picked, so items failing only its facet count toward it.
-export function applyFilters(all: Iterable<Item>, filters: Filters, ctx: Context): Result {
+export function applyFilters(all: Iterable<ListItem>, filters: Filters, ctx: Context): Result {
   const plan = planOf(filters)
   const pass = passOf(ctx)
   const counts = Object.fromEntries(FACETS.map((facet) => [facet, new Map()])) as Result['counts']
-  const items: Item[] = []
+  const items: ListItem[] = []
   for (const item of all) {
     // The words first: most items fail them, and then their other values aren't needed.
     const facts = factsOf(item)
@@ -484,7 +485,7 @@ export function applyFilters(all: Iterable<Item>, filters: Filters, ctx: Context
 }
 
 /** Tells whether one item matches the filters, the way the list decides it. */
-export function matcher(filters: Filters, ctx: Context): (item: Item) => boolean {
+export function matcher(filters: Filters, ctx: Context): (item: ListItem) => boolean {
   const plan = planOf(filters)
   const pass = passOf(ctx)
   return (item) => {
@@ -494,7 +495,7 @@ export function matcher(filters: Filters, ctx: Context): (item: Item) => boolean
 }
 
 /** How many items match each of the filters, in one look through them. */
-export function countEach(all: Iterable<Item>, list: Filters[], ctx: Context): number[] {
+export function countEach(all: Iterable<ListItem>, list: Filters[], ctx: Context): number[] {
   const plans = list.map(planOf)
   const pass = passOf(ctx)
   const counts = plans.map(() => 0)
@@ -513,7 +514,7 @@ export function countEach(all: Iterable<Item>, list: Filters[], ctx: Context): n
  * required, then waiting on its checks, then on a review. Blocked ones follow (changes requested, failing checks or
  * conflicts), then drafts, then everything that isn't an open pull request. No checks at all counts as passing.
  */
-function readiness(item: Item): number {
+function readiness(item: ListItem): number {
   if (item.kind !== 'pr' || item.state !== 'open') return 6
   if (item.review === 'draft') return 5
   if (item.review === 'changes' || item.checks === 'failure' || item.merge === 'conflicts') return 4
@@ -524,7 +525,7 @@ function readiness(item: Item): number {
 
 // Items sort by their times as numbers, read once for each.
 interface Sorted {
-  item: Item
+  item: ListItem
   facts: Facts
 }
 
@@ -539,7 +540,7 @@ const SORTERS: Record<Sort, (a: Sorted, b: Sorted) => number> = {
   quiet: (a, b) => a.facts.updated - b.facts.updated,
 }
 
-function sortItems(items: Item[], sort: Sort): Item[] {
+function sortItems(items: ListItem[], sort: Sort): ListItem[] {
   return items
     .map((item) => ({ item, facts: factsOf(item) }))
     .toSorted(SORTERS[sort])

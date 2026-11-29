@@ -27,7 +27,7 @@ import {
   wasClosed,
   closedLast,
 } from '@/stores/view'
-import type { Item, Repo } from '@/types'
+import type { BranchItem, Repo } from '@/types'
 
 const back = () =>
   new Promise((resolve) => {
@@ -248,7 +248,7 @@ const branch = (name: string, at: string) =>
     checks: null,
     merge: null,
     diff: null,
-  }) as Item
+  }) as BranchItem
 
 describe('the reader’s branches in the list', () => {
   it('show in the list, step from one’s page to the next, and give the focus back to the last one’s row', async () => {

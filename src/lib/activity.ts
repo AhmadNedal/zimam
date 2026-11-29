@@ -1,0 +1,53 @@
+// What GitHub's record of a repository's activity says of its branches: which were pushed to in the last month, when,
+// and by whom.
+import type { Person } from '@/types'
+
+import type { GitHub } from './github'
+
+/** A change to one of a repository's refs, as the record has it. */
+interface Activity {
+  ref: string
+  timestamp: string
+  activity_type: 'push' | 'force_push' | 'branch_creation' | 'branch_deletion' | 'pr_merge' | 'merge_queue_merge'
+  actor: { login: string; avatar_url: string } | null
+}
+
+/** A branch pushed to in the month: when first and last, and who pushed last. */
+export interface Pushed {
+  branch: string
+  first: string
+  last: string
+  by: Person
+}
+
+const HEADS = 'refs/heads/'
+// GitHub's merge queue pushes branches of its own, as `gh-readonly-queue/main/pr-12-…`.
+const QUEUE = 'gh-readonly-queue/'
+
+/**
+ * The branches pushed to in a repository in the last month, the latest first, or only `actor`'s pushes: a branch deleted
+ * since, and the merge queue's, left out. The record gives its latest 100 changes, as far back as this reads. A REST
+ * request, free when nothing changed since this client last asked.
+ */
+export async function readPushes(gh: GitHub, repo: string, actor?: string): Promise<Pushed[]> {
+  const params = new URLSearchParams({ time_period: 'month', per_page: '100', ...(actor && { actor }) })
+  const activity = await gh.restKept<Activity[]>(`/repos/${repo}/activity?${params}`)
+  // Each branch as its latest changes have it, until a deletion: before that, it was another branch of the same name.
+  const found = new Map<string, { pushed: Pushed | null; ended: boolean }>()
+  for (const change of activity) {
+    if (!change.ref.startsWith(HEADS)) continue
+    const branch = change.ref.slice(HEADS.length)
+    if (branch.startsWith(QUEUE)) continue
+    const deleted = change.activity_type === 'branch_deletion'
+    const known = found.get(branch)
+    if (!known) {
+      const by = { login: change.actor?.login ?? '', avatarUrl: change.actor?.avatar_url ?? '' }
+      const at = change.timestamp
+      found.set(branch, { pushed: deleted ? null : { branch, first: at, last: at, by }, ended: deleted })
+    } else if (!known.ended) {
+      if (deleted) known.ended = true
+      else if (known.pushed) known.pushed.first = change.timestamp
+    }
+  }
+  return [...found.values()].flatMap(({ pushed }) => pushed ?? [])
+}

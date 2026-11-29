@@ -343,7 +343,7 @@
       "close": "Close the issue",
       "parts": "Files, conversation, commits, checks; again to fold",
       "back": "Back to the list",
-      "pulls": "Next or previous pull request",
+      "pulls": "Next or previous pull request, or branch",
       "commits": "Previous or next commit",
       "allChanges": "Show all changes",
       "folders": "Fold every folder in the files tree, or unfold them all",

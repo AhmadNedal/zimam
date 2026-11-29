@@ -25,7 +25,7 @@ import {
 } from '@/lib/refs'
 import { randomId } from '@/lib/text'
 import { i18n } from '@/locale'
-import type { Item, ItemKind, View } from '@/types'
+import type { ListedKind, ListItem, View } from '@/types'
 
 import { ownBranches } from './branches'
 import { context, itemBranches, itemRef, items } from './data'
@@ -184,7 +184,7 @@ watch([openIssue, openPull, openCompare], ([issue, pull, compare], [issueBefore,
 })
 
 /** Whether a listed item is what was closed last. */
-export const wasClosed = (item: Item, closed: IssueRef | CompareAddress) =>
+export const wasClosed = (item: ListItem, closed: IssueRef | CompareAddress) =>
   'number' in closed ? sameRef(itemRef(item), closed) : sameHead(itemBranches(item), closed)
 
 /** Leaves the pull request or the comparison for the page it was opened from, or the list when its address opened it. */
@@ -286,7 +286,7 @@ export function resetFilters() {
 }
 
 /** What the list looks through: the issues and pull requests, and the reader's branches without one. */
-function* listed(): Iterable<Item> {
+function* listed(): Iterable<ListItem> {
   yield* items.value.values()
   yield* ownBranches.value
 }
@@ -366,7 +366,7 @@ export function viewLink(view: View): string {
  * The items of a kind the list shows, in its order, as `place` says where each is, and the one before and after the
  * open one, which `isOpen` knows, among them.
  */
-function around<T>(kind: ItemKind, place: (item: Item) => T | null, isOpen: (each: T) => boolean) {
+function around<T>(kind: ListedKind, place: (item: ListItem) => T | null, isOpen: (each: T) => boolean) {
   return computed(() => {
     const shown = result.value.items.flatMap((item) => (item.kind === kind ? (place(item) ?? []) : []))
     const at = shown.findIndex(isOpen)

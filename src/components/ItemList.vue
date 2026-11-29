@@ -31,7 +31,7 @@ import {
   result,
   viewName,
 } from '@/stores/view'
-import type { Item } from '@/types'
+import type { ListItem } from '@/types'
 
 const { t } = useI18n()
 const scroller = useTemplateRef<HTMLElement>('scroller')
@@ -39,9 +39,9 @@ const rows = computed(() => result.value.items)
 // What the list knows a row by: its item, which keeps its row when the rows above it go.
 const keyAt = (index: number): string | number => rows.value[index]?.id ?? index
 
-const isOpen = (item: Item) => sameRef(openIssue.value, issueRef(item))
+const isOpen = (item: ListItem) => sameRef(openIssue.value, issueRef(item))
 
-function rowProps(item: Item) {
+function rowProps(item: ListItem) {
   const repo = repos.value.get(item.repoId)
   return {
     item,
