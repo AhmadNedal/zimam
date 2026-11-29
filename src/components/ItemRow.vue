@@ -197,7 +197,6 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
         <component :is="tip" v-else :text="t('item.opened', { time: fullDate(item.createdAt) })">
           <span>{{ t('item.updated', { time: updated }) }}</span>
         </component>
-        <span v-if="branch">{{ t('compare.noPull') }}</span>
         <span v-if="diff" class="font-mono text-xs tabular-nums" dir="ltr">
           <span aria-hidden="true">+{{ formatNumber(diff.additions) }} −{{ formatNumber(diff.deletions) }}</span>
           <span class="sr-only">{{
