@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { applyFilters, countEach, defaultFilters, fromQuery, toQuery, type Filters } from '@/lib/filters'
 import {
   comparePath,
+  compareUrl,
   formatRef,
   isComplete,
   namesRun,
@@ -11,6 +12,7 @@ import {
   parsePullPath,
   parseRef,
   pullPath,
+  pullUrl,
   sameRef,
   subjectKey,
   type CompareAddress,
@@ -45,11 +47,12 @@ function pageAt(path: string): Page | OwnPage {
 }
 
 export const page = ref<Page | OwnPage>(pageAt(location.pathname))
-// What an entry added by opening a page of its own remembers: the page it was opened from, which Back goes back to,
-// even once history's Back and Forward come back to it.
-const FROM = 'zimamFrom'
-const fromOf = (state: unknown): Page =>
-  (state as Record<string, unknown> | null)?.[FROM] === 'repos' ? 'repos' : 'items'
+// What an entry added by opening a page of its own remembers: the page load that added it, whose Back goes back over
+// it, and the page it was opened from, which Back goes to otherwise, even once history's Back and Forward return to it.
+const OWN = 'zimamOwn'
+const ownOf = (state: unknown) =>
+  ((state as Record<string, unknown> | null)?.[OWN] ?? {}) as { load?: string; from?: Page }
+const fromOf = (state: unknown): Page => (ownOf(state).from === 'repos' ? 'repos' : 'items')
 /** The page a pull request or a comparison was opened from. */
 export const openedFrom = ref<Page>(fromOf(history.state))
 
@@ -73,6 +76,11 @@ export const openCompare = ref<CompareAddress | null>(
 export const openSubject = computed<IssueRef | CompareRef | null>(
   () => openPull.value ?? (isComplete(openCompare.value) ? openCompare.value : null),
 )
+/** The open page of its own on GitHub: the pull request, or its compare page, whatever it names. */
+export const openOnGitHub = computed(() => {
+  if (openPull.value) return pullUrl(openPull.value)
+  return openCompare.value ? compareUrl(openCompare.value) : null
+})
 /** Its key, which changes only when another one opens. */
 export const openSubjectKey = computed(() => (openSubject.value ? subjectKey(openSubject.value) : null))
 export const pullPart = ref<PullPart>(startPull?.part ?? 'conversation')
@@ -119,9 +127,6 @@ export function go(to: Page) {
   history.pushState(null, '', link(to, activeWorkspace.value?.id, query.value))
 }
 
-// What an entry added by opening a pull request or a comparison from a page remembers, so its Back goes back there.
-const FROM_LIST = 'zimamPull'
-
 /**
  * Opens a page of its own for a pull request or a comparison. One opened from another's page takes over its entry, as
  * a pull request opened from its branches compared does, or the same branches compared with another.
@@ -134,7 +139,7 @@ function openOwnPage(to: OwnPage, next: string) {
   pullScope.value = null
   page.value = to
   if (replace) history.replaceState(history.state, '', next)
-  else history.pushState({ [FROM_LIST]: PAGE_LOAD, [FROM]: from }, '', next)
+  else history.pushState({ [OWN]: { load: PAGE_LOAD, from } }, '', next)
 }
 
 /** Opens a pull request on its own page. */
@@ -176,7 +181,7 @@ watch([openIssue, openPull], ([issue, pull], [issueBefore, pullBefore]) => {
 
 /** Leaves the pull request or the comparison for the page it was opened from, or the list when its address opened it. */
 export function leavePull() {
-  if (history.state?.[FROM_LIST] === PAGE_LOAD) history.back()
+  if (ownOf(history.state).load === PAGE_LOAD) history.back()
   else go(openedFrom.value)
 }
 

@@ -197,8 +197,7 @@ async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise
 
 // Every step writes into the session it started in: once another pull request opens, nothing reads that one again.
 async function open(ref: IssueRef | CompareRef, gh: GitHub) {
-  // A copy: the address changes by taking another, never in place.
-  const s = newSession({ ...ref }, gh)
+  const s = newSession(ref, gh)
   session.value = s
   if (isPullRef(ref)) s.listed = statusOf(listCopy(ref))
   s.readAt = Date.now()
@@ -1127,12 +1126,13 @@ function catchUp() {
 watch([behindBy, () => status.value.syncedAt], catchUp)
 globalThis.document?.addEventListener('visibilitychange', catchUp)
 
-// Two branches compared have no list to say they moved: they're read again as their tab comes back in sight, as after
-// opening their pull request on GitHub, at most once a minute.
+// Two branches compared have no list to say they moved: once read, they're read again as their tab comes back in
+// sight, as after opening their pull request on GitHub, at most once a minute. What couldn't be read waits for Retry.
 const AGAIN_AFTER = 60_000
 globalThis.document?.addEventListener('visibilitychange', () => {
   const s = session.value
-  if (s && !isPullRef(s.ref) && inSight() && Date.now() - s.readAt > AGAIN_AFTER) void refreshPull()
+  const read = s && !isPullRef(s.ref) && s.subject && s.subject !== 'failed'
+  if (read && inSight() && Date.now() - s.readAt > AGAIN_AFTER) void refreshPull()
 })
 
 // Opens the pull request or the comparison the address names, once a workspace can read it.

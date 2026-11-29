@@ -10,7 +10,6 @@ import { kbds, useKeys, useMain } from '@/components/keys'
 import CompareView from '@/components/pull/CompareView.vue'
 import PullHeader from '@/components/pull/PullHeader.vue'
 import PullLayout from '@/components/pull/PullLayout.vue'
-import { compareUrl, pullUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
 import { syncNow } from '@/stores/data'
 import { problem, pull, refreshPull, reloadPull } from '@/stores/pull'
@@ -22,6 +21,7 @@ import {
   neighbors,
   openCompare,
   openedFrom,
+  openOnGitHub,
   openPull,
   openSubjectKey,
   viewName,
@@ -45,11 +45,7 @@ const backLabel = computed(() => {
   return activeView.value ? viewName(activeView.value) : t('filters.kind.pr')
 })
 const repo = computed(() => openPull.value?.repo ?? openCompare.value?.repo ?? '')
-const url = computed(() => {
-  if (pull.value) return pull.value.url
-  if (openPull.value) return pullUrl(openPull.value)
-  return openCompare.value ? compareUrl(openCompare.value) : '#'
-})
+const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
 </script>
 
 <template>

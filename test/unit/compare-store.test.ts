@@ -188,6 +188,18 @@ describe('two branches compared on their own page', () => {
     expect(await viewedOnComparison()).toEqual(['viewed', null])
   })
 
+  it('wait for Retry when they couldn’t be read, rather than start over each time their tab is back', async () => {
+    await compare(new Error('network'), compared())
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000)
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    clock.mockRestore()
+    Reflect.deleteProperty(document, 'visibilityState')
+    expect(github.comparisonReads).toBe(1)
+    expect(comparison.value).toBeNull()
+  })
+
   it('read again once their tab is back in sight a minute later, and read the diff once the head moves ahead', async () => {
     await compare(compared({ commitCount: 0, standing: 'identical' }), compared({ headOid: 'h2' }))
     expect(github.changeReads).toEqual([])

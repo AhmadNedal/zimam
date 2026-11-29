@@ -19,17 +19,18 @@ import { pull } from '@/stores/pull'
 const { t } = useI18n()
 
 const state = computed(() => pull.value?.state ?? 'open')
+const standing = computed(() => ({ look: PULL_LOOKS[state.value], text: t(`pull.states.${state.value}`) }))
 const head = computed(() => pull.value && headLabel(pull.value))
 const who = computed(() => (state.value === 'merged' ? pull.value?.mergedBy : pull.value?.post.author) ?? null)
 </script>
 
 <template>
-  <FoldingHeader v-if="pull" :state="{ look: PULL_LOOKS[state], text: t(`pull.states.${state}`) }">
+  <FoldingHeader v-if="pull" :state="standing">
     <h1 class="text-lg leading-7 font-medium text-highlighted" dir="auto">
       {{ pull.title }} <span class="font-normal text-muted">#{{ pull.ref.number }}</span>
     </h1>
     <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted">
-      <StatePill :look="PULL_LOOKS[state]" :text="t(`pull.states.${state}`)" />
+      <StatePill v-bind="standing" />
       <span class="inline-flex items-center gap-1.5">
         <i18n-t
           :keypath="state === 'merged' ? 'pull.merged' : state === 'closed' ? 'pull.wanted' : 'pull.wants'"
