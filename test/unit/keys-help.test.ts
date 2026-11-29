@@ -1,0 +1,53 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import KeysHelp from '@/components/KeysHelp.vue'
+import { i18n } from '@/locale'
+import { go, showCompare, showPull } from '@/stores/view'
+
+// jsdom has no media queries.
+vi.hoisted(() => {
+  globalThis.matchMedia = () => ({ matches: true, addEventListener: () => {} }) as unknown as MediaQueryList
+})
+
+// The sheet's body, drawn in place.
+vi.mock('@nuxt/ui/components/Modal.vue', async () => {
+  const vue = await import('vue')
+  return {
+    default: vue.defineComponent({
+      setup:
+        (_, { slots }) =>
+        () =>
+          slots.body?.(),
+    }),
+  }
+})
+vi.mock('@nuxt/ui/components/Kbd.vue', async () => {
+  const vue = await import('vue')
+  return {
+    default: vue.defineComponent({ props: { value: String }, setup: (props) => () => vue.h('kbd', props.value) }),
+  }
+})
+
+// What the sheet says of showing the parts beside the diff, and its keys: the row before the one for going back.
+function partsRow() {
+  const wrapper = mount(KeysHelp, { global: { plugins: [i18n] } })
+  const rows = wrapper.findAll('li')
+  const back = rows.findIndex((li) => li.text().includes(i18n.global.t('keys.does.back')))
+  const row = rows[back - 1]
+  const found = { text: row.find('span').text(), keys: row.findAll('kbd').map((kbd) => kbd.text()) }
+  wrapper.unmount()
+  return found
+}
+
+afterEach(() => go('items'))
+
+describe('the shortcuts sheet', () => {
+  it('names the open page’s parts, with a key each', () => {
+    showPull({ repo: 'acme/web', number: 1 }, 'files')
+    expect(partsRow()).toEqual({ text: i18n.global.t('keys.does.parts'), keys: ['1', '4'] })
+    // Two branches compared have no conversation.
+    showCompare({ repo: 'acme/web', base: 'main', head: 'feat' })
+    expect(partsRow()).toEqual({ text: 'Files, commits, checks; again to fold', keys: ['1', '3'] })
+  })
+})
