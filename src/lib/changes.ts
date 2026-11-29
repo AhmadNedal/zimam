@@ -1,6 +1,5 @@
 // The files a pull request changes, read whole so Zimam can diff them itself.
 import type { GitHub } from './github'
-import type { Pull } from './pull'
 
 export type FileStatus = 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed'
 
@@ -66,16 +65,16 @@ export async function readRange(gh: GitHub, repo: string, base: string, head: st
 const PAGE = 100
 const PAGES = 30
 
-/** Where a diff starts and ends. A pull request's also says how many files it changes: it lists them all. */
+/**
+ * Where a diff starts and ends, in its repository. A pull request's also has its number, and how many files GitHub
+ * counts in it: it lists them all, past the first 300 a comparison has.
+ */
 export interface Heads {
-  ref: { repo: string; number?: number }
+  repo: string
   baseOid: string
   headOid: string
-  changedFiles?: number
+  pull?: { number: number; changedFiles: number }
 }
-
-/** What reading a pull request's changes needs of it: its first answer has it all. */
-export type PullHeads = Pick<Pull, 'ref' | 'baseOid' | 'headOid' | 'changedFiles'>
 
 /**
  * The merge base and the changed files, with the repository's .gitattributes at the head, its own word on which files
@@ -83,15 +82,15 @@ export type PullHeads = Pick<Pull, 'ref' | 'baseOid' | 'headOid' | 'changedFiles
  * attributes.
  */
 export async function readChanges(gh: GitHub, heads: Heads): Promise<{ changes: Changes; attributes: string | null }> {
-  const { repo, number } = heads.ref
+  const { repo, pull } = heads
   const attributes = readTexts(gh, repo, [blobAt(heads.headOid, '.gitattributes')])
   const compared = await readRange(gh, repo, heads.baseOid, heads.headOid)
   // A pull request lists all its files, when a comparison has only the first.
-  let changes: Changes = number === undefined ? compared : { ...compared, capped: false }
-  if (number !== undefined && (heads.changedFiles ?? 0) > compared.files.length) {
+  let changes: Changes = pull ? { ...compared, capped: false } : compared
+  if (pull && pull.changedFiles > compared.files.length) {
     const files: FileChange[] = []
     for (let page = 1; page <= PAGES; page++) {
-      const batch = await gh.rest<RestFile[]>(`/repos/${repo}/pulls/${number}/files?per_page=${PAGE}&page=${page}`)
+      const batch = await gh.rest<RestFile[]>(`/repos/${repo}/pulls/${pull.number}/files?per_page=${PAGE}&page=${page}`)
       files.push(...batch.map(toFile))
       if (batch.length < PAGE) break
     }

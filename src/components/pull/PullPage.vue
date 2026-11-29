@@ -23,7 +23,7 @@ import {
   openCompare,
   openedFrom,
   openPull,
-  openPullKey,
+  openSubjectKey,
   viewName,
 } from '@/stores/view'
 
@@ -141,7 +141,7 @@ const url = computed(() => {
         />
       </div>
     </div>
-    <PullLayout v-else-if="openPullKey" :key="openPullKey" class="enter">
+    <PullLayout v-else-if="openSubjectKey" :key="openSubjectKey" class="enter">
       <template #header><PullHeader /></template>
     </PullLayout>
   </div>

@@ -2,7 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { triggerRef } from 'vue'
 
-import type { Changes } from '@/lib/changes'
+import type { Changes, Heads } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
 import { client, items, repos, status } from '@/stores/data'
@@ -50,7 +50,7 @@ vi.mock('@/lib/pull', async (original) => ({
 }))
 vi.mock('@/lib/changes', async (original) => ({
   ...(await original<typeof import('@/lib/changes')>()),
-  readChanges: async (_gh: unknown, heads: Pull) => {
+  readChanges: async (_gh: unknown, heads: Heads) => {
     github.changeReads.push(heads.headOid)
     await github.hold
     await github.holds.get(heads.headOid)

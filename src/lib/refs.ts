@@ -143,7 +143,10 @@ export const isComplete = (address: CompareAddress | null): address is CompareRe
 /** Whether what a page of its own shows is a pull request, not two branches compared. */
 export const isPullRef = (ref: IssueRef | CompareRef): ref is IssueRef => 'number' in ref
 
-/** A head's owner and branch: a fork's is `owner:branch`, and one without an owner is the repository's own. */
+/** A head as GitHub names it: a fork's is `owner:branch`, and one without an owner is the repository's own. */
+export const joinHead = (owner: string | null, branch: string) => (owner ? `${owner}:${branch}` : branch)
+
+/** A head's owner and branch, as joinHead put them together. */
 export function splitHead(repo: string, head: string): { owner: string; branch: string } {
   const at = head.indexOf(':')
   return at < 0 ? { owner: repo.split('/')[0], branch: head } : { owner: head.slice(0, at), branch: head.slice(at + 1) }

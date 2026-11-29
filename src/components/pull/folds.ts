@@ -6,13 +6,13 @@
 import { computed, reactive, watch } from 'vue'
 
 import { fileMode, scope, shownFiles, viewedState, type PullFile } from '@/stores/pull'
-import { openPullKey } from '@/stores/view'
+import { openSubjectKey } from '@/stores/view'
 
 /** Whether the diffs fold: while the files show in one scroll. One at a time, the file shows whole. */
 export const diffsFold = computed(() => fileMode.value === 'all')
 
 const byHand = reactive(new Map<string, boolean>())
-watch([openPullKey, () => scope.value?.key], () => byHand.clear())
+watch([openSubjectKey, () => scope.value?.key], () => byHand.clear())
 watch(
   () => new Map(shownFiles.value.map((file) => [file.path, viewedState(file)])),
   (now, before) => {

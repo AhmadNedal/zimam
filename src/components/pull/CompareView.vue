@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Two branches compared, below the page's top bar: their diff, laid out as a pull request's, once the head has
 // commits the base hasn't. Otherwise the pickers, over what's in the way: no head picked yet, with the branches pushed
-// last to pick from, a branch that isn't there, or nothing to compare.
+// last to pick from, no base for a head named alone, a branch that isn't there, or nothing to compare.
 import UAvatar from '@nuxt/ui/components/Avatar.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -15,11 +15,10 @@ import ComparePickers from '@/components/pull/ComparePickers.vue'
 import PullLayout from '@/components/pull/PullLayout.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
 import { hasCommits } from '@/lib/compare'
-import { ownHead } from '@/lib/refs'
 import { formatNumber } from '@/locale'
-import { branches, pickBranch, reloadBranches, swapBranches } from '@/stores/compare'
+import { branches, canSwap, loadBranches, offered, pickBranch, swapBranches } from '@/stores/compare'
 import { comparison, missingBranch, problem, reloadPull } from '@/stores/pull'
-import { openCompare, openPullKey } from '@/stores/view'
+import { openCompare, openSubjectKey } from '@/stores/view'
 
 const { t } = useI18n()
 
@@ -27,6 +26,8 @@ const { t } = useI18n()
 const state = computed(() => {
   const address = openCompare.value
   if (!address?.head) return 'choose'
+  // A head named alone waits for the default branch, which the branches' list says.
+  if (!address.base) return branches.value === 'failed' ? 'noBase' : branches.value ? 'empty' : 'diff'
   if (missingBranch.value) return 'missing'
   if (problem.value) return 'failed'
   const found = comparison.value
@@ -34,12 +35,10 @@ const state = computed(() => {
   return found.standing === 'identical' ? 'same' : 'behind'
 })
 
-// The branches to pick from, the latest pushed first, but the base.
+// The branches to pick from, the latest pushed first.
 const RECENT = 20
 const recent = computed(() =>
-  branches.value && branches.value !== 'failed'
-    ? branches.value.list.filter((branch) => branch.name !== openCompare.value?.base).slice(0, RECENT)
-    : null,
+  branches.value && branches.value !== 'failed' ? offered('head', branches.value.list).slice(0, RECENT) : null,
 )
 const arrows = roving('button')
 
@@ -49,7 +48,7 @@ useMain(page)
 </script>
 
 <template>
-  <PullLayout v-if="state === 'diff'" :key="openPullKey ?? ''" class="enter">
+  <PullLayout v-if="state === 'diff'" :key="openSubjectKey ?? ''" class="enter">
     <template #header><CompareHeader /></template>
   </PullLayout>
   <div v-else class="flex min-h-0 flex-1 flex-col">
@@ -63,6 +62,15 @@ useMain(page)
           <p class="text-balance text-toned">
             {{ t('compare.chooseHelp', { base: openCompare?.base ?? t('compare.defaultBranch') }) }}
           </p>
+        </template>
+        <template v-else-if="state === 'noBase'">
+          <h1 class="text-lg font-medium text-balance text-highlighted">{{ t('compare.branchesFailed') }}</h1>
+          <UButton color="neutral" variant="outline" :label="t('sync.retry')" @click="loadBranches" />
+        </template>
+        <template v-else-if="state === 'empty'">
+          <h1 class="text-lg font-medium text-balance text-highlighted">
+            {{ t('compare.noBranches', { repo: openCompare?.repo }) }}
+          </h1>
         </template>
         <template v-else-if="state === 'missing'">
           <h1 class="text-lg font-medium text-balance text-highlighted">
@@ -95,7 +103,7 @@ useMain(page)
             }}
           </p>
           <UButton
-            v-if="ownHead(comparison.ref.repo, comparison.ref.head)"
+            v-if="canSwap"
             color="neutral"
             variant="outline"
             icon="i-octicon-arrow-switch-16"
@@ -109,7 +117,7 @@ useMain(page)
         <h2 class="px-2 pb-2 text-[12px] font-medium text-muted">{{ t('compare.recent') }}</h2>
         <div v-if="branches === 'failed'" class="flex flex-col items-center gap-2 py-6 text-center">
           <p class="text-sm text-toned">{{ t('compare.branchesFailed') }}</p>
-          <UButton color="neutral" variant="outline" size="sm" :label="t('sync.retry')" @click="reloadBranches" />
+          <UButton color="neutral" variant="outline" size="sm" :label="t('sync.retry')" @click="loadBranches" />
         </div>
         <div v-else-if="!recent" class="space-y-3 px-2" aria-busy="true">
           <USkeleton v-for="n in 5" :key="n" class="h-9" />

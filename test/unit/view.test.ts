@@ -189,15 +189,21 @@ describe('two branches compared', () => {
     expect(openPull.value).toBeNull()
   })
 
-  it('come back with their address, and leave for the list when the address opened them', async () => {
+  it('come back with their address', async () => {
     history.pushState(null, '', '/acme/web/compare/main...feat/x')
     history.pushState(null, '', '/')
     await back()
     expect(page.value).toBe('compare')
     expect(openCompare.value).toEqual(BRANCHES)
-    openedFrom.value = 'items'
+  })
+
+  it('leave for the page they were opened from, though a reload took the way back through history', () => {
+    go('repos')
+    showCompare(BRANCHES)
+    // What a reload leaves: the entry, without this page load's mark on it.
+    history.replaceState(null, '', location.href)
     leavePull()
-    expect(page.value).toBe('items')
+    expect(page.value).toBe('repos')
   })
 
   it('open from a pasted compare link, leaving any other text to the search', () => {

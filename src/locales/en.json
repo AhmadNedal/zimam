@@ -679,6 +679,9 @@
     "openPull": "Open pull request",
     "reviewPull": "Review #{n}",
     "noPull": "No pull request yet",
-    "capped": "GitHub lists only the first 300 files of a comparison."
+    "capped": "GitHub lists only the first 300 files of a comparison.",
+    "noBranches": "{repo} has no branches yet",
+    "searching": "Looking through every branch…",
+    "searchFailed": "Couldn't look through every branch."
   }
 }

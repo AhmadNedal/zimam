@@ -4,19 +4,12 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
-import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BranchPicker from '@/components/pull/BranchPicker.vue'
-import { ownHead } from '@/lib/refs'
-import { swapBranches } from '@/stores/compare'
-import { openCompare } from '@/stores/view'
+import { canSwap, swapBranches } from '@/stores/compare'
 
 const { t } = useI18n()
-const swappable = computed(() => {
-  const address = openCompare.value
-  return !!address?.base && !!address.head && ownHead(address.repo, address.head)
-})
 </script>
 
 <template>
@@ -24,7 +17,7 @@ const swappable = computed(() => {
     <BranchPicker which="base" />
     <UIcon name="i-octicon-arrow-left-16" class="size-4 shrink-0 text-muted rtl:-scale-x-100" />
     <BranchPicker which="head" />
-    <UTooltip v-if="swappable" :text="t('compare.swap')">
+    <UTooltip v-if="canSwap" :text="t('compare.swap')">
       <UButton
         color="neutral"
         variant="ghost"

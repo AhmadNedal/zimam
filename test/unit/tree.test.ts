@@ -11,7 +11,7 @@ vi.mock('@/stores/pull', () => ({
   shownFiles: shown,
   allViewed: (files: PullFile[]) => files.length > 0 && files.every((file) => viewed.has(file.path)),
 }))
-vi.mock('@/stores/view', () => ({ openPullKey: computed(() => `${open.value.repo}#${open.value.number}`) }))
+vi.mock('@/stores/view', () => ({ openSubjectKey: computed(() => `${open.value.repo}#${open.value.number}`) }))
 
 const { canFold, filter, foldAll, foldViewed, isFolded, toggleFold } = await import('@/components/pull/tree')
 

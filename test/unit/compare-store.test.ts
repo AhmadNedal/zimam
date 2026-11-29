@@ -58,7 +58,6 @@ vi.mock('@/lib/checks', async (original) => ({
 // Each test compares a branch of its own, opened as a pull request of its own: what the reader saw of one stays.
 let BRANCHES = { repo: 'acme/web', base: 'main', head: 'feat' }
 let NUMBER = 0
-let COMPARED = ''
 
 const file = (path: string) => ({
   path,
@@ -74,7 +73,6 @@ function compared(extra: Partial<Comparison> = {}): Comparison {
     ref: BRANCHES,
     baseOid: 'b1',
     headOid: 'h1',
-    ahead: 1,
     behind: 0,
     standing: 'ahead',
     commits: [],
@@ -123,7 +121,13 @@ function opened(base = 'main'): Pull {
   }
 }
 
-const seen = () => JSON.parse(localStorage.getItem('zimam:seen:') ?? '{}')
+// How the files read on the branches compared, opened again after another page.
+async function viewedOnComparison() {
+  openCompare.value = { ...BRANCHES, head: 'elsewhere' }
+  await flushPromises()
+  await compare(compared())
+  return shownFiles.value.map(viewedState)
+}
 
 async function compare(...answers: (Comparison | Error)[]) {
   github.comparisons = answers
@@ -143,7 +147,6 @@ async function openThePull(base?: string) {
 beforeEach(() => {
   NUMBER++
   BRANCHES = { repo: 'acme/web', base: 'main', head: `feat-${NUMBER}` }
-  COMPARED = `acme/web/compare/main...feat-${NUMBER}`
   github.changeReads = []
   github.runReads = []
   github.blobs = new Map()
@@ -161,13 +164,12 @@ describe('two branches compared on their own page', () => {
     expect(comparison.value?.headOid).toBe('h1')
     expect(pull.value).toBeNull()
     expect(shownFiles.value.map((each) => each.path)).toEqual(['one.ts', 'two.ts'])
-    expect(github.changeReads).toEqual([expect.objectContaining({ baseOid: 'b1', headOid: 'h1', ref: BRANCHES })])
+    expect(github.changeReads).toEqual([{ repo: 'acme/web', baseOid: 'b1', headOid: 'h1' }])
     expect(github.runReads).toEqual(['acme/web@h1'])
   })
 
   it('read no diff when the head has nothing the base hasn’t', async () => {
-    await compare(compared({ ahead: 0, behind: 3, standing: 'behind' }))
-    expect(comparison.value?.standing).toBe('behind')
+    await compare(compared({ commitCount: 0, behind: 3, standing: 'behind' }))
     expect(github.changeReads).toEqual([])
     expect(github.runReads).toEqual([])
   })
@@ -182,11 +184,11 @@ describe('two branches compared on their own page', () => {
     await compare(compared())
     setViewed(shownFiles.value.slice(0, 1), true)
     await flushPromises()
-    expect(Object.keys(seen()[COMPARED].ticked)).toEqual(['one.ts'])
+    expect(await viewedOnComparison()).toEqual(['viewed', null])
   })
 
   it('read again once their tab is back in sight a minute later, and read the diff once the head moves ahead', async () => {
-    await compare(compared({ ahead: 0, standing: 'identical' }), compared({ headOid: 'h2' }))
+    await compare(compared({ commitCount: 0, standing: 'identical' }), compared({ headOid: 'h2' }))
     expect(github.changeReads).toEqual([])
     const now = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
@@ -194,6 +196,7 @@ describe('two branches compared on their own page', () => {
     document.dispatchEvent(new Event('visibilitychange'))
     await flushPromises()
     clock.mockRestore()
+    Reflect.deleteProperty(document, 'visibilityState')
     expect(comparison.value?.headOid).toBe('h2')
     expect(github.changeReads.map((heads) => heads.headOid)).toEqual(['h2'])
     expect(shownFiles.value).toHaveLength(2)
@@ -207,7 +210,8 @@ describe('the pull request opened from two branches compared', () => {
     await flushPromises()
     await openThePull()
     expect(shownFiles.value.map(viewedState)).toEqual(['viewed', null])
-    expect(seen()[COMPARED]).toBeUndefined()
+    expect(await viewedOnComparison()).toEqual([null, null])
+    await openThePull()
     // Unticked there, the file stays unticked: the comparison gave its ticks once.
     setViewed(shownFiles.value.slice(0, 1), false)
     await openThePull()
@@ -233,6 +237,6 @@ describe('the pull request opened from two branches compared', () => {
     await flushPromises()
     await openThePull('release')
     expect(shownFiles.value.map(viewedState)).toEqual([null, null])
-    expect(seen()[COMPARED]).toBeDefined()
+    expect(await viewedOnComparison()).toEqual(['viewed', 'viewed'])
   })
 })

@@ -34,7 +34,6 @@ describe('two branches compared', () => {
   it('read where each is, how far apart, the commits on the head, and its checks', async () => {
     const { gh, asked } = answering(
       repository({
-        aheadBy: 2,
         behindBy: 5,
         status: 'DIVERGED',
         headTarget: { oid: 'h2', statusCheckRollup: { state: 'PENDING' } },
@@ -52,7 +51,6 @@ describe('two branches compared', () => {
     expect(found).toMatchObject({
       baseOid: 'b1',
       headOid: 'h2',
-      ahead: 2,
       behind: 5,
       standing: 'diverged',
       commitCount: 2,
@@ -65,7 +63,6 @@ describe('two branches compared', () => {
   it('take a fork head’s checks from its commit, which the comparison’s head leaves out', async () => {
     const { gh, asked } = answering(
       repository({
-        aheadBy: 1,
         behindBy: 0,
         status: 'AHEAD',
         headTarget: { oid: 'h1', statusCheckRollup: null },
@@ -79,7 +76,6 @@ describe('two branches compared', () => {
 
   it('find the open pull request from the head, not one from another fork’s branch of the same name', async () => {
     const compare = {
-      aheadBy: 1,
       behindBy: 0,
       status: 'AHEAD',
       headTarget: { oid: 'h1' },
@@ -115,36 +111,98 @@ describe('two branches compared', () => {
   })
 })
 
+// GitHub answering for the branches by name, and its record of the repository's activity, the latest first.
+function branchesOf(named: { name: string; at?: string }[], activity: unknown[] | Error, total = named.length) {
+  const asked: { query?: Record<string, unknown>; rest?: string } = {}
+  const gh = {
+    request: async (_query: string, variables: Record<string, unknown>) => {
+      asked.query = variables
+      const nodes = named.map(({ name, at }) => ({
+        name,
+        target: at ? { committedDate: at, author: { name: 'Ali', avatarUrl: 'a.png', user: { login: 'ali' } } } : {},
+      }))
+      return {
+        data: { repository: { defaultBranchRef: { name: 'main' }, refs: { totalCount: total, nodes } } },
+        errors: [],
+      }
+    },
+    rest: async (path: string) => {
+      asked.rest = path
+      if (activity instanceof Error) throw activity
+      return activity
+    },
+  } as unknown as GitHub
+  return { gh, asked }
+}
+
+// A change to a branch in GitHub's record of a repository's activity.
+const change = (ref: string, type: string, at: string, login = 'sara') => ({
+  ref: `refs/heads/${ref}`,
+  activity_type: type,
+  timestamp: at,
+  actor: { login, avatar_url: `${login}.png` },
+})
+
 describe('a repository’s branches', () => {
-  it('read the default branch, and each branch with its last commit’s time and author', async () => {
-    const { gh, asked } = answering({
-      repository: {
-        defaultBranchRef: { name: 'main' },
-        refs: {
-          totalCount: 140,
-          nodes: [
-            {
-              name: 'feat',
-              target: {
-                committedDate: '2026-11-28T10:00:00Z',
-                author: { name: 'Ali', avatarUrl: 'a.png', user: { login: 'ali' } },
-              },
-            },
-            // A branch on a tag that isn't a commit's has no time.
-            { name: 'odd', target: {} },
-          ],
-        },
-      },
-    })
-    const found = await readBranches(gh, 'acme/web', 'fe')
-    expect(asked[0]).toMatchObject({ owner: 'acme', name: 'web', query: 'fe' })
-    expect(found).toEqual({
-      defaultBranch: 'main',
-      total: 140,
-      branches: [
-        { name: 'feat', at: '2026-11-28T10:00:00Z', author: { login: 'ali', name: 'Ali', avatarUrl: 'a.png' } },
-        { name: 'odd', at: '', author: { login: null, name: '', avatarUrl: '' } },
+  it('come pushed last first, then by their last commit, each once', async () => {
+    const { gh, asked } = branchesOf(
+      [
+        { name: 'a-old', at: '2026-10-01T00:00:00Z' },
+        { name: 'b-newer', at: '2026-11-01T00:00:00Z' },
+        { name: 'feat', at: '2026-11-20T00:00:00Z' },
+        { name: 'main', at: '2026-11-28T00:00:00Z' },
       ],
+      [
+        change('feat', 'push', '2026-11-29T10:00:00Z'),
+        change('main', 'pr_merge', '2026-11-29T09:00:00Z', 'ali'),
+        change('feat', 'branch_creation', '2026-11-28T09:00:00Z'),
+      ],
+    )
+    const found = await readBranches(gh, 'acme/web')
+    expect(asked.rest).toBe('/repos/acme/web/activity?time_period=month&per_page=100')
+    expect(found.defaultBranch).toBe('main')
+    expect(found.branches.map((each) => each.name)).toEqual(['feat', 'main', 'b-newer', 'a-old'])
+    expect(found.branches[0]).toEqual({
+      name: 'feat',
+      at: '2026-11-29T10:00:00Z',
+      author: { login: 'sara', name: 'sara', avatarUrl: 'sara.png' },
     })
+  })
+
+  it('leave out a branch deleted since its pushes, and one gone from a list that has every branch', async () => {
+    const { gh } = branchesOf(
+      [{ name: 'main', at: '2026-11-28T00:00:00Z' }],
+      [
+        change('gone', 'branch_deletion', '2026-11-29T10:00:00Z'),
+        change('gone', 'push', '2026-11-29T09:00:00Z'),
+        change('also-gone', 'push', '2026-11-29T08:00:00Z'),
+      ],
+    )
+    expect((await readBranches(gh, 'acme/web')).branches.map((each) => each.name)).toEqual(['main'])
+    // Past the first 100 by name, a branch pushed to may be one the list doesn't reach.
+    const many = branchesOf(
+      [{ name: 'main', at: '2026-11-28T00:00:00Z' }],
+      [change('feat', 'push', '2026-11-29T09:00:00Z')],
+      140,
+    )
+    expect((await readBranches(many.gh, 'acme/web')).branches.map((each) => each.name)).toEqual(['feat', 'main'])
+  })
+
+  it('list by name and last commit alone when GitHub keeps its activity from the token', async () => {
+    const { gh } = branchesOf([{ name: 'feat', at: '2026-11-20T00:00:00Z' }, { name: 'odd' }], new Error('Forbidden'))
+    const found = await readBranches(gh, 'acme/web')
+    expect(found.branches).toEqual([
+      { name: 'feat', at: '2026-11-20T00:00:00Z', author: { login: 'ali', name: 'Ali', avatarUrl: 'a.png' } },
+      // A branch on a tag that isn't a commit's has no time.
+      { name: 'odd', at: '', author: { login: null, name: '', avatarUrl: '' } },
+    ])
+  })
+
+  it('find those whose names hold a word, by name alone', async () => {
+    const { gh, asked } = branchesOf([{ name: 'release/1.9', at: '2026-11-20T00:00:00Z' }], [], 6000)
+    const found = await readBranches(gh, 'acme/web', 'release')
+    expect(asked.query).toMatchObject({ owner: 'acme', name: 'web', query: 'release' })
+    expect(asked.rest).toBeUndefined()
+    expect(found.total).toBe(6000)
   })
 })

@@ -67,7 +67,7 @@ export const openSubject = computed<IssueRef | CompareRef | null>(
   () => openPull.value ?? (isComplete(openCompare.value) ? openCompare.value : null),
 )
 /** Its key, which changes only when another one opens. */
-export const openPullKey = computed(() => (openSubject.value ? subjectKey(openSubject.value) : null))
+export const openSubjectKey = computed(() => (openSubject.value ? subjectKey(openSubject.value) : null))
 export const pullPart = ref<PullPart>(startPull?.part ?? 'conversation')
 /** The commits the diff shows, as the address names them. Null for all the changes. */
 export const pullScope = ref<Run | null>(startPull?.run ?? null)

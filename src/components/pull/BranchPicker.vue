@@ -14,7 +14,7 @@ import type { Branch } from '@/lib/compare'
 import { normalize } from '@/lib/text'
 import { relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { branches, findBranches, pickBranch } from '@/stores/compare'
+import { branches, findBranches, offered, pickBranch } from '@/stores/compare'
 import { openCompare } from '@/stores/view'
 
 const props = defineProps<{ which: 'base' | 'head' }>()
@@ -24,29 +24,29 @@ const search = ref('')
 
 const picked = computed(() => openCompare.value?.[props.which] ?? null)
 const known = computed(() => (branches.value && branches.value !== 'failed' ? branches.value : null))
-// The other side isn't a branch to pick: compared with itself, a branch has nothing to show.
-const other = computed(() => openCompare.value?.[props.which === 'base' ? 'head' : 'base'] ?? null)
 
-// What GitHub found by name, past the first list, for the text typed.
-const found = shallowRef<{ text: string; list: Branch[] } | null>(null)
-let asking = 0
-watch(search, (text) => {
-  const asked = ++asking
-  const list = known.value
+// In a repository with more branches than the first list, GitHub finds the rest by the name typed, a moment after
+// typing stops: what it found, or that it's looking or couldn't.
+const PAUSE_MS = 250
+const found = shallowRef<{ text: string; list: Branch[] | 'searching' | 'failed' } | null>(null)
+watch([search, known], ([text, list]) => {
+  found.value = null
   if (!list || list.total <= list.list.length || !text.trim()) return
+  found.value = { text, list: 'searching' }
   setTimeout(() => {
-    if (asked !== asking) return
+    if (found.value?.text !== text) return
     findBranches(list.repo, text.trim()).then(
-      (names) => asked === asking && (found.value = { text, list: names }),
-      () => {},
+      (names) => found.value?.text === text && (found.value = { text, list: names }),
+      () => found.value?.text === text && (found.value = { text, list: 'failed' }),
     )
-  }, 250)
+  }, PAUSE_MS)
 })
+const looking = computed(() => (typeof found.value?.list === 'string' ? found.value.list : null))
 
 const shown = computed(() => {
   const text = normalize(search.value.trim())
-  const list = found.value?.text === search.value ? found.value.list : (known.value?.list ?? [])
-  return list.filter((branch) => branch.name !== other.value && (!text || normalize(branch.name).includes(text)))
+  const list = Array.isArray(found.value?.list) ? found.value.list : (known.value?.list ?? [])
+  return offered(props.which, list).filter((branch) => !text || normalize(branch.name).includes(text))
 })
 
 function pick(name: string) {
@@ -119,7 +119,12 @@ const arrows = roving('button')
               </span>
             </button>
           </li>
-          <li v-if="!shown.length" class="px-2 py-6 text-center text-sm text-muted">{{ t('compare.noBranch') }}</li>
+          <li v-if="looking" class="px-2 py-2 text-xs text-muted">
+            {{ looking === 'searching' ? t('compare.searching') : t('compare.searchFailed') }}
+          </li>
+          <li v-else-if="!shown.length" class="px-2 py-6 text-center text-sm text-muted">
+            {{ t('compare.noBranch') }}
+          </li>
         </ul>
       </div>
     </template>

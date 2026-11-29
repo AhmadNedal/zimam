@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The pull request's commits, or the branch's, newest last, with their checks, what's new since the last visit, and those viewed whole.
-// Picking one shows its changes alone in the diff, and Shift picks the run from the one picked before. All the changes
-// come first.
+// The pull request's commits, or the branch's, newest last, with their checks, what's new since the last visit, and
+// those viewed whole. Picking one shows its changes alone in the diff, and Shift picks the run from the one picked
+// before. All the changes come first.
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 

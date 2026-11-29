@@ -29,6 +29,9 @@ export const PULL_LOOKS: Record<PullState, { icon: string; color: string; pill: 
   closed: { icon: 'i-octicon-git-pull-request-closed-16', color: 'text-error', pill: 'bg-error/10 text-error' },
 }
 
+/** How two branches compared look before their pull request: quiet, as a draft. */
+export const COMPARE_LOOK = { icon: 'i-octicon-git-compare-16', color: 'text-muted', pill: 'bg-elevated text-toned' }
+
 /** How where a pull request stands on review looks. Only a verdict gets color; waiting on someone is neutral. */
 export const REVIEW_LOOKS: Record<ReviewStanding, { icon: string; color: string }> = {
   approved: { icon: 'i-octicon-check-circle-16', color: 'text-success' },

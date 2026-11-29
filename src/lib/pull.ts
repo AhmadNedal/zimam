@@ -1,13 +1,13 @@
 // A pull request, read whole for its own page: its conversation, reviews and threads, commits and changed files.
 import type { Checks, Label, Merge, Person, PullState, Review, ReviewStanding } from '@/types'
 
-import type { PullHeads } from './changes'
+import type { Heads } from './changes'
 import { COMMIT, LISTED_COMMIT, toCommit, type Commit } from './commits'
 import type { GitHub } from './github'
 import type { Who } from './people'
 import { AUTHOR_FIELDS, DESCRIPTION_FIELDS, POST_FIELDS, toAuthor, toPost, type Author, type Post } from './posts'
 import { ASSIGNEES, LABELS, pullState, toChecks, toMerge, toReview, toState } from './queries'
-import type { IssueRef } from './refs'
+import { joinHead, type IssueRef } from './refs'
 
 const AUTHOR = `author { ${AUTHOR_FIELDS} }`
 const REVIEWER = `requestedReviewer { kind: __typename ... on User { login avatarUrl(size: 64) } ... on Team { name slug organization { login } avatarUrl(size: 64) } ... on Bot { login avatarUrl(size: 64) } ... on Mannequin { login avatarUrl(size: 64) } }`
@@ -174,7 +174,7 @@ export type Entry =
 
 /** The branch a pull request merges, as GitHub names it: a fork's is `owner:branch`. */
 export const headLabel = (pull: Pick<Pull, 'cross' | 'headOwner' | 'head'>) =>
-  pull.cross && pull.headOwner ? `${pull.headOwner}:${pull.head}` : pull.head
+  joinHead(pull.cross ? pull.headOwner : null, pull.head)
 
 /** Whether an entry is someone's post, a comment or a review, and not an event. */
 export const isPost = (entry: Entry): entry is Extract<Entry, { kind: 'comment' | 'review' }> =>
@@ -334,12 +334,17 @@ function toEntries(nodes: Raw[], threads: ReviewThread[]): Entry[] {
  * `onHeads` hears where it starts and ends from the first answer, before a long one's other pages, so what it changed
  * can be read meanwhile.
  */
-export async function readPull(gh: GitHub, ref: IssueRef, onHeads?: (heads: PullHeads) => void): Promise<Pull> {
+export async function readPull(gh: GitHub, ref: IssueRef, onHeads?: (heads: Heads) => void): Promise<Pull> {
   const [owner, name] = ref.repo.split('/')
   const { data, errors } = await gh.request<Raw>(PULL, { owner, name, number: ref.number })
   const raw = data.repository?.pullRequest
   if (!raw) throw new Error(errors[0]?.message ?? 'No pull request in the answer')
-  onHeads?.({ ref, baseOid: raw.baseRefOid, headOid: raw.headRefOid, changedFiles: raw.changedFiles })
+  onHeads?.({
+    repo: ref.repo,
+    baseOid: raw.baseRefOid,
+    headOid: raw.headRefOid,
+    pull: { number: ref.number, changedFiles: raw.changedFiles },
+  })
 
   const [timeline, threadNodes, files] = await Promise.all(
     (['timelineItems', 'reviewThreads', 'files'] as const).map((list) => restOf(gh, raw.id, list, raw[list])),

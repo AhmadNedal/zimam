@@ -16,7 +16,7 @@ vi.mock('@/stores/pull', () => ({
   fileMode: mode,
   viewedState: (file: PullFile) => (viewed.has(file.path) ? 'viewed' : null),
 }))
-vi.mock('@/stores/view', () => ({ openPullKey: computed(() => `o/r#${pull.value}`) }))
+vi.mock('@/stores/view', () => ({ openSubjectKey: computed(() => `o/r#${pull.value}`) }))
 
 const { canFoldDiffs, foldDiff, foldDiffs, isDiffFolded } = await import('@/components/pull/folds')
 

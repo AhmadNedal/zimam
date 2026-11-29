@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Every check on the last commit of the pull request, or of the branch compared, grouped by how it ended, the ones that need a look first.
-// Each opens its log on GitHub.
+// Every check on the last commit of the pull request, or of the branch compared, grouped by how it ended, the ones
+// that need a look first. Each opens its log on GitHub.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 

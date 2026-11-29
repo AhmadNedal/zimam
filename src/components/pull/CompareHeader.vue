@@ -7,7 +7,7 @@ import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { CHECK_LOOKS, PULL_LOOKS } from '@/components/looks'
+import { CHECK_LOOKS, COMPARE_LOOK } from '@/components/looks'
 import ChangeSize from '@/components/pull/ChangeSize.vue'
 import ComparePickers from '@/components/pull/ComparePickers.vue'
 import FoldingHeader from '@/components/pull/FoldingHeader.vue'
@@ -51,12 +51,18 @@ const checks = computed(() => {
       <span
         v-if="!comparison.pull"
         class="inline-flex h-6 items-center gap-1.5 rounded-full ps-2 pe-2.5 font-medium"
-        :class="PULL_LOOKS.draft.pill"
+        :class="COMPARE_LOOK.pill"
       >
-        <UIcon name="i-octicon-git-compare-16" class="size-4 text-muted" />{{ t('compare.noPull') }}
+        <UIcon :name="COMPARE_LOOK.icon" class="size-4" :class="COMPARE_LOOK.color" />{{ t('compare.noPull') }}
       </span>
       <span>
-        {{ t('compare.ahead', { n: formatNumber(comparison.ahead), base: comparison.ref.base }, comparison.ahead) }}
+        {{
+          t(
+            'compare.ahead',
+            { n: formatNumber(comparison.commitCount), base: comparison.ref.base },
+            comparison.commitCount,
+          )
+        }}
         <template v-if="comparison.behind">
           · {{ t('compare.behind', { n: formatNumber(comparison.behind) }, comparison.behind) }}</template
         >
@@ -74,8 +80,8 @@ const checks = computed(() => {
     <USkeleton v-else class="mt-3 h-4 w-1/2 max-w-md" />
 
     <template #mark>
-      <span class="grid size-6 shrink-0 place-items-center rounded-full" :class="PULL_LOOKS.draft.pill">
-        <UIcon name="i-octicon-git-compare-16" class="size-3.5 text-muted" />
+      <span class="grid size-6 shrink-0 place-items-center rounded-full" :class="COMPARE_LOOK.pill">
+        <UIcon :name="COMPARE_LOOK.icon" class="size-3.5" :class="COMPARE_LOOK.color" />
       </span>
     </template>
     <template #title>
