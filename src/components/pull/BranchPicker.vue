@@ -11,10 +11,12 @@ import { useI18n } from 'vue-i18n'
 
 import { roving } from '@/components/keys'
 import type { Branch } from '@/lib/compare'
+import { searchBranches } from '@/lib/compare'
 import { normalize } from '@/lib/text'
 import { relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { branches, findBranches, offered, pickBranch } from '@/stores/compare'
+import { branches, offered, pickBranch } from '@/stores/compare'
+import { gitHub } from '@/stores/data'
 import { openCompare } from '@/stores/view'
 
 const props = defineProps<{ which: 'base' | 'head' }>()
@@ -31,14 +33,16 @@ const PAUSE_MS = 250
 const found = shallowRef<{ text: string; list: Branch[] | 'searching' | 'failed' } | null>(null)
 watch([search, known], ([text, list]) => {
   found.value = null
-  if (!list || list.total <= list.list.length || !text.trim()) return
+  if (!list || list.complete || !text.trim()) return
   found.value = { text, list: 'searching' }
   setTimeout(() => {
     if (found.value?.text !== text) return
-    findBranches(list.repo, text.trim()).then(
-      (names) => found.value?.text === text && (found.value = { text, list: names }),
-      () => found.value?.text === text && (found.value = { text, list: 'failed' }),
-    )
+    Promise.resolve()
+      .then(() => searchBranches(gitHub(), list.repo, text.trim()))
+      .then(
+        (names) => found.value?.text === text && (found.value = { text, list: names }),
+        () => found.value?.text === text && (found.value = { text, list: 'failed' }),
+      )
   }, PAUSE_MS)
 })
 const looking = computed(() => (typeof found.value?.list === 'string' ? found.value.list : null))

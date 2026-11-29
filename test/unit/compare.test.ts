@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { MissingBranch, readBranches, readComparison } from '@/lib/compare'
-import type { GitHub } from '@/lib/github'
+import { MissingBranch, readBranches, readComparison, searchBranches } from '@/lib/compare'
+import type { GitHub, QueryError } from '@/lib/github'
 
 // GitHub answering one query with `data`, and what it was asked.
-function answering(data: unknown, errors: { message: string }[] = []) {
+function answering(data: unknown, errors: QueryError[] = []) {
   const asked: Record<string, unknown>[] = []
   const gh = {
     request: async (_query: string, variables: Record<string, unknown>) => {
@@ -26,18 +26,24 @@ const commit = (oid: string, checks: string | null = null) => ({
   parents: { nodes: [{ oid: 'parent' }] },
 })
 
+// The head's last commit, as the comparison's list reads it.
+const last = (checks: string | null, login = 'ali') => ({
+  nodes: [{ statusCheckRollup: checks && { state: checks }, author: { user: { login } } }],
+})
+
 const repository = (compare: unknown, pulls: unknown[] = []) => ({
   repository: { ref: { target: { oid: 'b1' }, compare }, pullRequests: { nodes: pulls } },
 })
 
 describe('two branches compared', () => {
-  it('read where each is, how far apart, the commits on the head, and its checks', async () => {
+  it('read where each is, how far apart, the commits on the head, and its last commit’s checks and author', async () => {
     const { gh, asked } = answering(
       repository({
         behindBy: 5,
         status: 'DIVERGED',
-        headTarget: { oid: 'h2', statusCheckRollup: { state: 'PENDING' } },
+        headTarget: { oid: 'h2' },
         commits: { totalCount: 2, nodes: [commit('h1'), commit('h2', 'PENDING')] },
+        last: last('PENDING', 'sara'),
       }),
     )
     const found = await readComparison(gh, { repo: 'acme/web', base: 'main', head: 'feat/x' })
@@ -55,18 +61,20 @@ describe('two branches compared', () => {
       standing: 'diverged',
       commitCount: 2,
       checks: 'pending',
+      author: 'sara',
       pull: null,
     })
     expect(found.commits.map((each) => each.oid)).toEqual(['h1', 'h2'])
   })
 
-  it('take a fork head’s checks from its commit, which the comparison’s head leaves out', async () => {
+  it('read a fork’s head by its branch, and its checks past the first 100 commits listed', async () => {
     const { gh, asked } = answering(
       repository({
         behindBy: 0,
         status: 'AHEAD',
-        headTarget: { oid: 'h1', statusCheckRollup: null },
-        commits: { totalCount: 1, nodes: [commit('h1', 'FAILURE')] },
+        headTarget: { oid: 'h101' },
+        commits: { totalCount: 101, nodes: [commit('h1')] },
+        last: last('FAILURE'),
       }),
     )
     const found = await readComparison(gh, { repo: 'acme/web', base: 'main', head: 'ali:feat' })
@@ -80,6 +88,7 @@ describe('two branches compared', () => {
       status: 'AHEAD',
       headTarget: { oid: 'h1' },
       commits: { totalCount: 1, nodes: [commit('h1')] },
+      last: last(null),
     }
     const pulls = [
       { number: 7, headRepositoryOwner: { login: 'someone' } },
@@ -104,10 +113,17 @@ describe('two branches compared', () => {
     await expect(readComparison(noBase.gh, { repo: 'acme/web', base: 'gone', head: 'feat' })).rejects.toEqual(
       new MissingBranch('gone'),
     )
-    const noHead = answering(repository(null), [{ message: "Could not resolve head ref 'feat'." }])
+    const noHead = answering(repository(null), [{ type: 'NOT_FOUND', message: "Could not resolve head ref 'feat'." }])
     const error = await readComparison(noHead.gh, { repo: 'acme/web', base: 'main', head: 'feat' }).catch((e) => e)
     expect(error).toBeInstanceOf(MissingBranch)
     expect(error.branch).toBe('feat')
+  })
+
+  it('fail, not miss a branch, when GitHub can’t compare two it has', async () => {
+    const { gh } = answering(repository(null), [{ message: 'Something went wrong while executing your query.' }])
+    const error = await readComparison(gh, { repo: 'acme/web', base: 'main', head: 'feat' }).catch((e) => e)
+    expect(error).not.toBeInstanceOf(MissingBranch)
+    expect(error.message).toBe('Something went wrong while executing your query.')
   })
 })
 
@@ -198,11 +214,11 @@ describe('a repository’s branches', () => {
     ])
   })
 
-  it('find those whose names hold a word, by name alone', async () => {
+  it('say whether they’re all of them, and find the rest by a word in their names', async () => {
     const { gh, asked } = branchesOf([{ name: 'release/1.9', at: '2026-11-20T00:00:00Z' }], [], 6000)
-    const found = await readBranches(gh, 'acme/web', 'release')
+    expect((await readBranches(gh, 'acme/web')).complete).toBe(false)
+    expect((await searchBranches(gh, 'acme/web', 'release')).map((each) => each.name)).toEqual(['release/1.9'])
     expect(asked.query).toMatchObject({ owner: 'acme', name: 'web', query: 'release' })
-    expect(asked.rest).toBeUndefined()
-    expect(found.total).toBe(6000)
+    expect((await readBranches(branchesOf([{ name: 'main' }], []).gh, 'acme/web')).complete).toBe(true)
   })
 })

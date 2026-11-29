@@ -6,7 +6,6 @@ import {
   filters,
   go,
   itemsLink,
-  leavePull,
   openCompare,
   openedFrom,
   openIssue,
@@ -197,13 +196,16 @@ describe('two branches compared', () => {
     expect(openCompare.value).toEqual(BRANCHES)
   })
 
-  it('leave for the page they were opened from, though a reload took the way back through history', () => {
+  it('leave for the page they were opened from, after history comes back to them', async () => {
     go('repos')
     showCompare(BRANCHES)
-    // What a reload leaves: the entry, without this page load's mark on it.
-    history.replaceState(null, '', location.href)
-    leavePull()
-    expect(page.value).toBe('repos')
+    go('items')
+    showPull({ repo: 'acme/web', number: 7 }, 'files')
+    expect(openedFrom.value).toBe('items')
+    await back()
+    await back()
+    expect(page.value).toBe('compare')
+    expect(openedFrom.value).toBe('repos')
   })
 
   it('open from a pasted compare link, leaving any other text to the search', () => {

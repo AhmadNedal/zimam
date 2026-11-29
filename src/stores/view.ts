@@ -45,8 +45,13 @@ function pageAt(path: string): Page | OwnPage {
 }
 
 export const page = ref<Page | OwnPage>(pageAt(location.pathname))
-/** The page a pull request or a comparison was opened from, which Back goes back to. */
-export const openedFrom = ref<Page>('items')
+// What an entry added by opening a page of its own remembers: the page it was opened from, which Back goes back to,
+// even once history's Back and Forward come back to it.
+const FROM = 'zimamFrom'
+const fromOf = (state: unknown): Page =>
+  (state as Record<string, unknown> | null)?.[FROM] === 'repos' ? 'repos' : 'items'
+/** The page a pull request or a comparison was opened from. */
+export const openedFrom = ref<Page>(fromOf(history.state))
 
 const ISSUE_PARAM = 'issue'
 const issueAt = (search: string) => parseRef(new URLSearchParams(search).get(ISSUE_PARAM))
@@ -61,7 +66,9 @@ export const openPull = ref<IssueRef | null>(startPull?.ref ?? null)
  * Two branches compared on a page of their own, as a pull request from one into the other would show them before
  * there's one: its parts are the pull request's, but for the conversation.
  */
-export const openCompare = ref<CompareAddress | null>(startPull ? null : parseComparePath(location.pathname))
+export const openCompare = ref<CompareAddress | null>(
+  page.value === 'compare' ? parseComparePath(location.pathname) : null,
+)
 /** What the page of its own reads: the pull request, or the two branches compared once both are named. */
 export const openSubject = computed<IssueRef | CompareRef | null>(
   () => openPull.value ?? (isComplete(openCompare.value) ? openCompare.value : null),
@@ -127,7 +134,7 @@ function openOwnPage(to: OwnPage, next: string) {
   pullScope.value = null
   page.value = to
   if (replace) history.replaceState(history.state, '', next)
-  else history.pushState({ [FROM_LIST]: PAGE_LOAD }, '', next)
+  else history.pushState({ [FROM_LIST]: PAGE_LOAD, [FROM]: from }, '', next)
 }
 
 /** Opens a pull request on its own page. */
@@ -136,6 +143,12 @@ export function showPull(pull: IssueRef, part: PullPart) {
   openPull.value = pull
   pullPart.value = part
   openOwnPage('pull', pullLink({ ref: pull, part, run: null }, activeWorkspace.value?.id))
+}
+
+/** Names the base a comparison's address left out, its repository's default branch, once that's known. */
+export function fillBase(repo: string, base: string) {
+  const named = openCompare.value
+  if (named && !named.base && named.repo.toLowerCase() === repo.toLowerCase()) openCompare.value = { ...named, base }
 }
 
 /** Opens the branches a pasted compare link names, GitHub's or Zimam's, instead of searching for its text. */
@@ -229,6 +242,7 @@ addEventListener('popstate', () => {
   // A comparison's address doesn't name the commits shown: its entry starts on all the changes.
   openCompare.value = page.value === 'compare' ? parseComparePath(location.pathname) : null
   if (openCompare.value) pullScope.value = null
+  openedFrom.value = fromOf(history.state)
 })
 
 /** The address of the list with these filters, on top of the defaults. */

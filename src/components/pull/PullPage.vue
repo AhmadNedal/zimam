@@ -10,7 +10,7 @@ import { kbds, useKeys, useMain } from '@/components/keys'
 import CompareView from '@/components/pull/CompareView.vue'
 import PullHeader from '@/components/pull/PullHeader.vue'
 import PullLayout from '@/components/pull/PullLayout.vue'
-import { compareUrl, isComplete, pullUrl } from '@/lib/refs'
+import { compareUrl, pullUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
 import { syncNow } from '@/stores/data'
 import { problem, pull, refreshPull, reloadPull } from '@/stores/pull'
@@ -48,8 +48,7 @@ const repo = computed(() => openPull.value?.repo ?? openCompare.value?.repo ?? '
 const url = computed(() => {
   if (pull.value) return pull.value.url
   if (openPull.value) return pullUrl(openPull.value)
-  const compare = openCompare.value
-  return isComplete(compare) ? compareUrl(compare) : `https://github.com/${repo.value}/compare`
+  return openCompare.value ? compareUrl(openCompare.value) : '#'
 })
 </script>
 

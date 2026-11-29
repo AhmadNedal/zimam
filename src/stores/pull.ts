@@ -250,7 +250,7 @@ function adoptComparison(pull: Pull): Seen | undefined {
   const key = refKey(pull.ref)
   const from = comparedAs(pull)
   const compared = from === null ? undefined : seenAll[from]
-  if (!compared || from === null) return seenAll[key]
+  if (from === null || !compared) return seenAll[key]
   const own = seenAll[key]
   seenAll[key] = own
     ? {
@@ -532,7 +532,7 @@ export function commitLink(oid: string) {
 
 /** Whose commits the commits list needn't name: the pull request's author, or whoever made a branch's last commit. */
 export const usualAuthor = computed(() =>
-  pull.value ? (pull.value.post.author?.login ?? null) : (comparison.value?.commits.at(-1)?.author.login ?? null),
+  pull.value ? (pull.value.post.author?.login ?? null) : (comparison.value?.author ?? null),
 )
 /** Every check on the last commit, once here, and whether they're on their way or couldn't be read. */
 export const runs = current((s) => (s.runs === 'failed' ? null : s.runs), null)

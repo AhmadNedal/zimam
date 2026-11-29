@@ -78,6 +78,7 @@ function compared(extra: Partial<Comparison> = {}): Comparison {
     commits: [],
     commitCount: 1,
     checks: 'success',
+    author: null,
     pull: null,
     ...extra,
   }

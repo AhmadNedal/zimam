@@ -5,48 +5,48 @@ import { computed, shallowRef, watch } from 'vue'
 import { readBranches, type Branch } from '@/lib/compare'
 import { ownHead, splitHead } from '@/lib/refs'
 
-import { client, gitHub } from './data'
-import { openCompare, showCompare } from './view'
+import { client } from './data'
+import { fillBase, openCompare, showCompare } from './view'
 
 interface Branches {
   repo: string
   defaultBranch: string | null
-  /** The first 100, newest first, and how many there are. */
+  /** The latest first, and whether that's all of them. */
   list: Branch[]
-  total: number
+  complete: boolean
 }
 
 /** The open repository's branches: here, on their way (null), or not to be had. */
 export const branches = shallowRef<Branches | 'failed' | null>(null)
 
+// Each read of the branches, of which only the last counts.
+let reads = 0
+
 export async function loadBranches() {
   const repo = openCompare.value?.repo
+  const read = ++reads
   branches.value = null
   if (!repo || !client.value) return
   try {
     const found = await readBranches(client.value, repo)
-    if (openCompare.value?.repo === repo) branches.value = { repo, ...found, list: found.branches }
+    if (read === reads)
+      branches.value = { repo, defaultBranch: found.defaultBranch, list: found.branches, complete: found.complete }
   } catch {
-    if (openCompare.value?.repo === repo) branches.value = 'failed'
+    if (read === reads) branches.value = 'failed'
   }
 }
 watch([() => openCompare.value?.repo.toLowerCase(), client], loadBranches, { immediate: true })
 
-// A page that names no base compares with the default branch, as GitHub's does.
+// A page that names no base compares with the default branch, as GitHub's does, whichever comes first: the page, or
+// the repository's branches.
 watch(
-  branches,
-  (found) => {
-    const address = openCompare.value
+  [openCompare, branches],
+  ([address, found]) => {
     if (address && !address.base && found && found !== 'failed' && found.defaultBranch)
-      openCompare.value = { ...address, base: found.defaultBranch }
+      fillBase(found.repo, found.defaultBranch)
   },
   { immediate: true },
 )
-
-/** The branches whose names hold `text`, as GitHub finds them, for a repository with more than one list holds. */
-export async function findBranches(repo: string, text: string): Promise<Branch[]> {
-  return (await readBranches(gitHub(), repo, text)).branches
-}
 
 /** The branches one side can pick from: all but the other side's, which compared with itself would show nothing. */
 export function offered(which: 'base' | 'head', list: Branch[]): Branch[] {

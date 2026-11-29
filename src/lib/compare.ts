@@ -21,8 +21,9 @@ export interface Comparison {
   commitCount: number
   /** The commits on the base and not on the head. */
   behind: number
-  /** The checks on the head's last commit. */
+  /** The checks on the head's last commit, and who made it: whose commits the list needn't name. */
   checks: Checks | null
+  author: string | null
   /** The open pull request from the head into the base, once someone opened one. */
   pull: IssueRef | null
 }
@@ -44,8 +45,9 @@ const COMPARISON = `
         target { oid }
         compare(headRef: $head) {
           behindBy status
-          headTarget { oid ... on Commit { statusCheckRollup { state } } }
+          headTarget { oid }
           commits(first: 100) { totalCount nodes { ${LISTED_COMMIT} } }
+          last: commits(last: 1) { nodes { statusCheckRollup { state } author { user { login } } } }
         }
       }
       pullRequests(baseRefName: $baseName, headRefName: $headName, states: OPEN, first: 20) {
@@ -56,7 +58,7 @@ const COMPARISON = `
 
 type Raw = any // The raw answer isn't typed field by field.
 
-/** Compares two branches. About a point. Throws MissingBranch when either isn't there. */
+/** Compares two branches. About a point. Throws MissingBranch when either isn't there, as GitHub says. */
 export async function readComparison(gh: GitHub, ref: CompareRef): Promise<Comparison> {
   const [owner, name] = ref.repo.split('/')
   const head = splitHead(ref.repo, ref.head)
@@ -72,23 +74,24 @@ export async function readComparison(gh: GitHub, ref: CompareRef): Promise<Compa
   if (!repository) throw new Error(errors[0]?.message ?? 'No repository in the answer')
   if (!repository.ref) throw new MissingBranch(ref.base)
   const compared = repository.ref.compare
-  if (!compared) throw new MissingBranch(ref.head)
+  // GitHub can't compare some branches it has, as ones with no history in common.
+  if (!compared && errors.some((error) => error.type === 'NOT_FOUND')) throw new MissingBranch(ref.head)
+  if (!compared) throw new Error(errors[0]?.message ?? 'No comparison in the answer')
   const pull = (repository.pullRequests.nodes as Raw[]).find(
     (node) => node?.headRepositoryOwner?.login.toLowerCase() === head.owner.toLowerCase(),
   )
-  const commits = (compared.commits.nodes as Raw[]).filter(Boolean).map(toCommit)
-  const headOid = compared.headTarget.oid
-  // A fork's head as the comparison reads it has no checks; the same commit in its list has them.
-  const last = commits.at(-1)
+  // The head's last commit, as the list reads it: a fork's head read on its own has no checks.
+  const last = compared.last.nodes[0]
   return {
     ref,
     baseOid: repository.ref.target.oid,
-    headOid,
-    behind: compared.behindBy,
+    headOid: compared.headTarget.oid,
     standing: compared.status.toLowerCase(),
-    commits,
+    commits: (compared.commits.nodes as Raw[]).filter(Boolean).map(toCommit),
     commitCount: compared.commits.totalCount,
-    checks: last && last.oid === headOid ? last.checks : toChecks(compared.headTarget.statusCheckRollup?.state),
+    behind: compared.behindBy,
+    checks: toChecks(last?.statusCheckRollup?.state),
+    author: last?.author?.user?.login ?? null,
     pull: pull ? { repo: ref.repo, number: pull.number } : null,
   }
 }
@@ -113,9 +116,9 @@ const BRANCHES = `
   }`
 
 /** The first 100 branches by name, or those whose names hold `query`, with the default branch. A point. */
-async function readNamed(gh: GitHub, repo: string, query?: string) {
+async function readNamed(gh: GitHub, repo: string, query: string | null) {
   const [owner, name] = repo.split('/')
-  const { data, errors } = await gh.request<Raw>(BRANCHES, { owner, name, query: query || null })
+  const { data, errors } = await gh.request<Raw>(BRANCHES, { owner, name, query })
   const repository = data.repository
   if (!repository) throw new Error(errors[0]?.message ?? 'No repository in the answer')
   const branches: Branch[] = (repository.refs.nodes as Raw[]).filter(Boolean).map((node) => ({
@@ -146,11 +149,10 @@ const HEADS = 'refs/heads/'
 
 /**
  * The branches pushed to in the last month, the latest first, with who pushed last, as GitHub's record of the
- * repository's activity has them, a branch deleted since left out. `actor`: only their pushes. One REST request.
+ * repository's activity has them, a branch deleted since left out. One REST request.
  */
-export async function readPushes(gh: GitHub, repo: string, actor?: string): Promise<Branch[]> {
-  const params = new URLSearchParams({ time_period: 'month', per_page: '100', ...(actor && { actor }) })
-  const activity = await gh.rest<Activity[]>(`/repos/${repo}/activity?${params}`)
+async function readPushes(gh: GitHub, repo: string): Promise<Branch[]> {
+  const activity = await gh.rest<Activity[]>(`/repos/${repo}/activity?time_period=month&per_page=100`)
   const done = new Set<string>()
   const pushed: Branch[] = []
   for (const change of activity) {
@@ -171,26 +173,26 @@ export async function readPushes(gh: GitHub, repo: string, actor?: string): Prom
 
 /**
  * A repository's branches, the latest first: those pushed to in the last month, then the first 100 by name, by their
- * last commit. Or, given `query`, those whose names hold it, which GitHub finds past the first 100.
+ * last commit. `complete`: whether that's all of them; past it, searchBranches finds the rest.
  */
 export async function readBranches(
   gh: GitHub,
   repo: string,
-  query?: string,
-): Promise<{ defaultBranch: string | null; branches: Branch[]; total: number }> {
+): Promise<{ defaultBranch: string | null; branches: Branch[]; complete: boolean }> {
   // GitHub can keep its activity from a token that reads the branches, as one without access to it: they're still
   // listed, by their last commit.
-  const [named, pushed] = await Promise.all([
-    readNamed(gh, repo, query),
-    query ? [] : readPushes(gh, repo).catch(() => []),
-  ])
-  const listed = new Map(named.branches.map((branch) => [branch.name, branch]))
+  const [named, pushed] = await Promise.all([readNamed(gh, repo, null), readPushes(gh, repo).catch(() => [])])
+  const listed = new Set(named.branches.map((branch) => branch.name))
+  const complete = named.total <= named.branches.length
   // With every branch listed, one pushed to and not listed was deleted since.
-  const whole = named.total <= named.branches.length
-  const fresh = pushed.filter((branch) => !whole || listed.has(branch.name))
+  const fresh = pushed.filter((branch) => !complete || listed.has(branch.name))
   const freshNames = new Set(fresh.map((branch) => branch.name))
   const rest = named.branches
     .filter((branch) => !freshNames.has(branch.name))
     .toSorted((a, b) => b.at.localeCompare(a.at))
-  return { defaultBranch: named.defaultBranch, branches: [...fresh, ...rest], total: named.total }
+  return { defaultBranch: named.defaultBranch, branches: [...fresh, ...rest], complete }
 }
+
+/** The branches whose names hold `text`, which GitHub finds among all of them: the first 100. A point. */
+export const searchBranches = async (gh: GitHub, repo: string, text: string) =>
+  (await readNamed(gh, repo, text)).branches

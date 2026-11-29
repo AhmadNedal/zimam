@@ -119,11 +119,14 @@ function parseCompare(path: string): CompareAddress | null {
 /** The compare page a path names, or null. */
 export const parseComparePath = (path: string) => parseCompare(path.slice(BASE.length))
 
-/** A compare page's path, as GitHub writes it. */
-export function comparePath({ repo, base, head }: CompareAddress): string {
+/** A compare page's path on its host, as GitHub writes it: without a head, the page that asks for one. */
+function compareRoute({ repo, base, head }: CompareAddress): string {
   const named = head ? `/${base ? `${encodeBranch(base)}...` : ''}${encodeBranch(head)}` : ''
-  return `${BASE}/${repo}/compare${named}`
+  return `/${repo}/compare${named}`
 }
+
+/** A compare page's path on Zimam's host. */
+export const comparePath = (address: CompareAddress) => `${BASE}${compareRoute(address)}`
 
 /** The compare page a link names, GitHub's or Zimam's own, as one pasted would be. */
 export function parseCompareLink(text: string): CompareAddress | null {
@@ -175,8 +178,7 @@ export const pullUrl = (ref: IssueRef) => `https://github.com/${ref.repo}/pull/$
 export const commitUrl = (ref: IssueRef, oid: string) => `${pullUrl(ref)}/commits/${oid}`
 /** A commit on its own, as two branches compared list it. */
 export const repoCommitUrl = (repo: string, oid: string) => `https://github.com/${repo}/commit/${oid}`
-export const compareUrl = ({ repo, base, head }: CompareRef) =>
-  `https://github.com/${repo}/compare/${encodeBranch(base)}...${encodeBranch(head)}`
+export const compareUrl = (address: CompareAddress) => `https://github.com${compareRoute(address)}`
 /** GitHub's form that opens a pull request from the head into the base. */
 export const newPullUrl = (ref: CompareRef) => `${compareUrl(ref)}?expand=1`
 /** A file as it is at a commit. Each part of its path is encoded, so a name like `a#b.ts` stays a name. */

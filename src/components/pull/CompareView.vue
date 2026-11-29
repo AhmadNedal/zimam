@@ -27,7 +27,10 @@ const state = computed(() => {
   const address = openCompare.value
   if (!address?.head) return 'choose'
   // A head named alone waits for the default branch, which the branches' list says.
-  if (!address.base) return branches.value === 'failed' ? 'noBase' : branches.value ? 'empty' : 'diff'
+  if (!address.base) {
+    if (branches.value === 'failed') return 'noBase'
+    return branches.value && !branches.value.defaultBranch ? 'empty' : 'diff'
+  }
   if (missingBranch.value) return 'missing'
   if (problem.value) return 'failed'
   const found = comparison.value
