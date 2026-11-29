@@ -12,7 +12,7 @@ import { still } from '@/components/motion'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { activeFile, showFile } from '@/components/pull/navigation'
 import { fileFilter } from '@/components/pull/parts'
-import { filter, isFolded, toggleFold, tree, type Folder } from '@/components/pull/tree'
+import { filter, isFolded, ownRow, toggleFold, tree, type Folder } from '@/components/pull/tree'
 import { formatNumber, rtl } from '@/locale'
 import {
   allViewed,
@@ -48,7 +48,7 @@ const rows = computed<Row[]>(() => {
       // A folder holding one folder and nothing else shows as one row: `packages/nuxt/src`.
       let shown = child
       let name = child.name
-      while (shown.files.length === 0 && shown.folders.size === 1) {
+      while (!ownRow(shown)) {
         shown = [...shown.folders.values()][0]
         name += `/${shown.name}`
       }
@@ -117,16 +117,18 @@ onMounted(() => {
 onBeforeUnmount(() => sizer?.disconnect())
 
 const tickable = (row: Row) => row.files.every(canTick)
-// A tick that folds the focused row away, in a folder it fills, hands the focus to the folder's row.
-async function tick(row: Row) {
-  const focused = list.value?.contains(document.activeElement)
-  const path = row.kind === 'file' ? row.file.path : row.path
-  toggleViewed(row.files)
+const tick = (row: Row) => toggleViewed(row.files)
+
+// A fold that takes the focused row away, from a tick that fills its folder or folding them all, hands the focus to the
+// folder's row. Asked before the rows are drawn again, while the focused one is still there.
+watch(rows, async () => {
+  const focused =
+    list.value?.contains(document.activeElement) && document.activeElement?.closest<HTMLElement>('[data-key]')
+  if (!focused) return
   await nextTick()
-  const key = standIn(path)
-  if (focused && key && !list.value?.contains(document.activeElement))
-    list.value?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"] [data-row]`)?.focus()
-}
+  const key = !list.value?.contains(document.activeElement) && standIn(focused.dataset.key!.slice(2))
+  if (key) list.value?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"] [data-row]`)?.focus()
+})
 
 const rowOf = (element: Element | null) =>
   rows.value.find((row) => row.key === element?.closest<HTMLElement>('[data-key]')?.dataset.key)
@@ -135,7 +137,7 @@ useKeys(
   {
     viewed: () => {
       const row = rowOf(document.activeElement)
-      if (row && tickable(row)) void tick(row)
+      if (row && tickable(row)) tick(row)
     },
   },
   { level: 'focus', root: list },
@@ -240,7 +242,7 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
           :aria-pressed="row.viewed || (row.partly && 'mixed')"
           :disabled="!tickable(row)"
           @mousedown.prevent
-          @click="void tick(row)"
+          @click="tick(row)"
         >
           <UIcon :name="tickLook(row.viewed).icon" class="size-4" />
         </button>

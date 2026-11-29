@@ -1,6 +1,7 @@
 // The files tree: its folders, the filter that looks through it, and which folders are folded. A folder whose files
-// are all viewed folds itself, and opens again once one isn't; a viewed folder opened by hand stays open. All of it
-// outlasts the tree on screen, which the phone's sheet draws anew each time it opens. A pull request starts afresh.
+// are all viewed folds itself, and opens again once one isn't; a viewed folder opened by hand stays open. Folding or
+// opening them all at once is the same as by hand. All of it outlasts the tree on screen, which the phone's sheet draws
+// anew each time it opens. A pull request starts afresh.
 import { computed, reactive, ref, watch } from 'vue'
 
 import { refKey } from '@/lib/refs'
@@ -41,6 +42,9 @@ function* foldersIn(folder: Folder): Generator<Folder> {
     yield* foldersIn(child)
   }
 }
+
+/** Whether a folder has a row of its own: one holding one folder and nothing else shows on that folder's row. */
+export const ownRow = (folder: Folder) => folder.files.length > 0 || folder.folders.size !== 1
 
 /** What the tree's filter looks for in the files' paths. */
 export const filter = ref('')
@@ -95,15 +99,41 @@ watch(
 /** Whether a folder is folded. While the filter looks for files, the folders that folded themselves show open. */
 export const isFolded = (path: string) => closed.has(path) && !(needle.value && foldedViewed.has(path))
 
-/** Folds a folder by hand, or opens it. */
-export function toggleFold(path: string) {
-  const wasFolded = isFolded(path)
+function fold(path: string, folded: boolean) {
   foldedViewed.delete(path)
-  if (wasFolded) {
-    closed.delete(path)
-    if (viewedFolders.value.has(path)) keptOpen.add(path)
-  } else {
+  if (folded) {
     closed.add(path)
     keptOpen.delete(path)
+  } else {
+    closed.delete(path)
+    if (viewedFolders.value.has(path)) keptOpen.add(path)
   }
 }
+
+/** Folds a folder by hand, or opens it. */
+export const toggleFold = (path: string) => fold(path, !isFolded(path))
+
+/** Folds every folder the tree shows, however deep, as by hand, or opens every one. */
+export function foldAll(folded: boolean) {
+  for (const folder of foldersIn(tree.value)) fold(folder.path, folded)
+}
+
+/** Folds the viewed folders the tree shows open, as they'd fold themselves: each opens again once a file isn't viewed. */
+export function foldViewed() {
+  for (const { path } of foldersIn(tree.value))
+    if (viewedFolders.value.has(path) && !closed.has(path)) {
+      closed.add(path)
+      foldedViewed.add(path)
+      keptOpen.delete(path)
+    }
+}
+
+/** What folding them all can change, by the folders with rows: `all` folds one, `none` opens one, `viewed` folds one. */
+export const canFold = computed(() => {
+  const rows = [...foldersIn(tree.value)].filter(ownRow)
+  return {
+    all: rows.some((folder) => !isFolded(folder.path)),
+    none: rows.some((folder) => isFolded(folder.path)),
+    viewed: rows.some((folder) => viewedFolders.value.has(folder.path) && !closed.has(folder.path)),
+  }
+})

@@ -8,6 +8,7 @@ import { useI18n } from 'vue-i18n'
 import { useArming } from '@/components/armed'
 import LineCounts from '@/components/LineCounts.vue'
 import DiffRows, { STEP, type Cell, type Row } from '@/components/pull/DiffRows.vue'
+import { foldDiff, followViewed, isDiffFolded, openings } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { asked, reveal, scroller } from '@/components/pull/navigation'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
@@ -50,16 +51,18 @@ const wrap = computed(() => settings.longLines === 'wrap')
 const viewed = computed(() => viewedState(props.file))
 // Computed, so a tick on another file, which reads every file again, redraws only the files it changes.
 const tickable = computed(() => canTick(props.file))
-const folded = ref(viewed.value === 'viewed' && !props.single)
-watch(viewed, (state) => {
-  if (!props.single) folded.value = state === 'viewed'
+const folded = computed({
+  get: () => !props.single && isDiffFolded(props.file),
+  set: (value) => foldDiff(props.file, value),
 })
+watch(viewed, () => followViewed(props.file))
 
-// Rendered once near the screen, and kept. Near is within the diff's scroller: a page's margin stops at the scroller,
-// which clips what's past its edge first.
+// Rendered once near the screen, and kept, until every diff opens at once. Near is within the diff's scroller: a page's
+// margin stops at the scroller, which clips what's past its edge first.
 const near = ref(!!props.single)
 let observer: IntersectionObserver | null = null
-onMounted(() => {
+function lookOut() {
+  observer?.disconnect()
   if (near.value || !root.value) return
   observer = new IntersectionObserver(
     ([entry]) => {
@@ -70,6 +73,12 @@ onMounted(() => {
     { root: scroller.value, rootMargin: '1200px 0px' },
   )
   observer.observe(root.value)
+}
+onMounted(lookOut)
+watch(openings, () => {
+  if (props.single) return
+  near.value = false
+  lookOut()
 })
 
 const lang = computed(() => languageOf(props.file.path))

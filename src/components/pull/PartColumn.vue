@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // The open part, in the side column or its sheet: its heading, with its name and count, and its pane. Each pane keeps
 // its own scroll, so going back to one finds it where it was left. For the files, the heading says how many are
-// viewed, with a line along its bottom edge that fills as they are.
+// viewed, with a line along its bottom edge that fills as they are, and has the menu that folds them.
 import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ChecksList from '@/components/pull/ChecksList.vue'
 import CommitList from '@/components/pull/CommitList.vue'
 import FileTree from '@/components/pull/FileTree.vue'
+import FoldMenu from '@/components/pull/FoldMenu.vue'
 import { parts } from '@/components/pull/parts'
 import PullConversation from '@/components/pull/PullConversation.vue'
 import type { PullPart } from '@/lib/refs'
@@ -35,6 +36,7 @@ const open = computed(() => parts.value.find((each) => each.part === pullPart.va
       formatNumber(open.count)
     }}</span>
     <span class="flex-1" />
+    <FoldMenu v-if="open.part === 'files'" />
     <slot />
     <span
       v-if="open.viewed"
