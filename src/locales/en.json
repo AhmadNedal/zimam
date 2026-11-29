@@ -127,7 +127,8 @@
     "kind": {
       "title": "Type",
       "issue": "Issues",
-      "pr": "Pull requests"
+      "pr": "Pull requests",
+      "branch": "Branches"
     },
     "state": {
       "title": "State",
@@ -243,7 +244,9 @@
     },
     "conflicting": "{state}, conflicts with its base branch",
     "moreLabels": "Also labeled {names}",
-    "diff": "Lines changed: {added} added, {removed} removed"
+    "diff": "Lines changed: {added} added, {removed} removed",
+    "branch": "Your branch, without a pull request",
+    "pushed": "pushed {time}"
   },
   "checks": {
     "title": "Checks",
@@ -683,6 +686,8 @@
     "noBranches": "{repo} has no branches yet",
     "searching": "Looking through every branch…",
     "searchFailed": "Couldn't look through every branch.",
-    "pickBase": "Pick a base branch"
+    "pickBase": "Pick a base branch",
+    "previous": "Previous branch",
+    "next": "Next branch"
   }
 }

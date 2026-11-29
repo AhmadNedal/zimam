@@ -17,7 +17,7 @@ import { openSettings } from '@/stores/ui'
 import {
   activeView,
   leavePull,
-  movePull,
+  moveTo,
   neighbors,
   openCompare,
   openedFrom,
@@ -30,7 +30,7 @@ import {
 const { t } = useI18n()
 useKeys({
   back: leavePull,
-  pulls: [() => movePull(neighbors.value.next), () => movePull(neighbors.value.previous)],
+  pulls: [() => moveTo(neighbors.value.next), () => moveTo(neighbors.value.previous)],
   // Checking GitHub for changes here checks the pull request too.
   refresh: () => {
     void syncNow(true)
@@ -42,8 +42,13 @@ const page = useTemplateRef<HTMLElement>('page')
 useMain(page)
 const backLabel = computed(() => {
   if (openedFrom.value === 'repos') return t('nav.repos')
-  return activeView.value ? viewName(activeView.value) : t('filters.kind.pr')
+  return activeView.value ? viewName(activeView.value) : t(`filters.kind.${openCompare.value ? 'branch' : 'pr'}`)
 })
+const steps = computed(() =>
+  openCompare.value
+    ? { previous: t('compare.previous'), next: t('compare.next') }
+    : { previous: t('pull.previous'), next: t('pull.next') },
+)
 const repo = computed(() => openPull.value?.repo ?? openCompare.value?.repo ?? '')
 const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
 </script>
@@ -65,30 +70,31 @@ const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
       <span class="mx-1 h-5 w-px bg-(--ui-border-accented)" />
       <span class="min-w-0 truncate font-mono text-[13px] text-toned" dir="ltr">{{ repo }}</span>
       <span class="flex-1" />
-      <template v-if="openPull">
+      <!-- A comparison steps through the list's branches when it's one of them. -->
+      <template v-if="openPull || neighbors.at >= 0">
         <span v-if="neighbors.at >= 0" class="font-mono text-[12px] text-muted tabular-nums max-sm:hidden">
           {{ formatNumber(neighbors.at + 1) }} / {{ formatNumber(neighbors.of) }}
         </span>
-        <UTooltip :text="t('pull.previous')" :kbds="kbds('pulls', 1)">
+        <UTooltip :text="steps.previous" :kbds="kbds('pulls', 1)">
           <UButton
             icon="i-octicon-chevron-up-16"
             color="neutral"
             variant="ghost"
             size="sm"
-            :aria-label="t('pull.previous')"
+            :aria-label="steps.previous"
             :aria-disabled="!neighbors.previous"
-            @click="movePull(neighbors.previous)"
+            @click="moveTo(neighbors.previous)"
           />
         </UTooltip>
-        <UTooltip :text="t('pull.next')" :kbds="kbds('pulls')">
+        <UTooltip :text="steps.next" :kbds="kbds('pulls')">
           <UButton
             icon="i-octicon-chevron-down-16"
             color="neutral"
             variant="ghost"
             size="sm"
-            :aria-label="t('pull.next')"
+            :aria-label="steps.next"
             :aria-disabled="!neighbors.next"
-            @click="movePull(neighbors.next)"
+            @click="moveTo(neighbors.next)"
           />
         </UTooltip>
         <span class="mx-1 h-5 w-px bg-(--ui-border-accented)" />

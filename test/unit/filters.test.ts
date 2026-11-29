@@ -121,13 +121,23 @@ describe('toQuery and fromQuery', () => {
 
 describe('toggleValue', () => {
   it('switches between two values, and unpicks the one picked', () => {
+    const filters = { ...defaultFilters(), status: [] }
+    toggleValue(filters, 'status', 'active')
+    expect(filters.status).toEqual(['active'])
+    toggleValue(filters, 'status', 'archived')
+    expect(filters.status).toEqual(['archived'])
+    toggleValue(filters, 'status', 'archived')
+    expect(filters.status).toEqual([])
+  })
+
+  it('adds picks up among more values, as issues, pull requests and branches', () => {
     const filters = defaultFilters()
+    toggleValue(filters, 'kind', 'pr')
+    toggleValue(filters, 'kind', 'branch')
+    expect(filters.kind).toEqual(['pr', 'branch'])
     toggleValue(filters, 'kind', 'issue')
-    expect(filters.kind).toEqual(['issue'])
-    toggleValue(filters, 'kind', 'pr')
-    expect(filters.kind).toEqual(['pr'])
-    toggleValue(filters, 'kind', 'pr')
-    expect(filters.kind).toEqual([])
+    // All three are as none: the address leaves them out.
+    expect(toQuery(filters)).toBe('')
   })
 
   it('takes one time range at a time', () => {

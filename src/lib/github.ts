@@ -52,6 +52,11 @@ export interface GitHub {
   probe(path: string): Promise<Probe>
   /** Reads a REST address. GitHub counts these against its REST allowance, apart from the GraphQL points. */
   rest<T>(path: string): Promise<T>
+  /**
+   * Reads a REST address as `rest` does, asking whether its answer changed since this client last read it: an unchanged
+   * one comes from that read, and GitHub doesn't count it against any limit.
+   */
+  restKept<T>(path: string): Promise<T>
   /** The token's classic OAuth scopes, or null for fine-grained tokens, which report none. */
   scopes(): string[] | null
   /** The hourly allowance as of the last answer, or null before the first and once that hour is over. */
@@ -65,6 +70,7 @@ export function createGitHub(token: string): GitHub {
   // Pauses GitHub asked for in a row without saying how long.
   let strikes = 0
   const etags = new Map<string, string>()
+  const kept = new Map<string, { etag: string; body: unknown }>()
   const waiting: (() => void)[] = []
 
   async function slot<T>(task: () => Promise<T>): Promise<T> {
@@ -93,7 +99,7 @@ export function createGitHub(token: string): GitHub {
    */
   async function ask(
     path: string,
-    init: { method?: string; headers: Record<string, string>; body?: string },
+    init: { method?: string; headers: Record<string, string>; body?: string; cache?: RequestCache },
     attempt = 0,
   ): Promise<{ response: Response; body: unknown }> {
     let response: Response
@@ -105,6 +111,8 @@ export function createGitHub(token: string): GitHub {
         signal: AbortSignal.timeout(TIMEOUT),
       })
       readHeaders(response.headers)
+      // Not modified, to a read that asked: no body.
+      if (response.status === 304) return { response, body: undefined }
       body = await (response.ok ? response.json() : response.text())
     } catch {
       if (attempt >= NETWORK_RETRIES) throw new GitHubError('network', 'network')
@@ -183,6 +191,22 @@ export function createGitHub(token: string): GitHub {
     })
   }
 
+  function restKept<T>(path: string): Promise<T> {
+    return slot(async () => {
+      const last = kept.get(path)
+      const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
+      if (last) headers['If-None-Match'] = last.etag
+      // The browser's own cache would answer for GitHub instead of passing its "not modified" on.
+      const { response, body } = await ask(path, { headers, cache: 'no-store' })
+      strikes = 0
+      if (response.status === 304 && last) return last.body as T
+      const etag = response.headers.get('etag')
+      if (etag) kept.set(path, { etag, body })
+      else kept.delete(path)
+      return body as T
+    })
+  }
+
   function readHeaders(headers: Headers) {
     const oauthScopes = headers.get('x-oauth-scopes')
     if (oauthScopes !== null)
@@ -209,6 +233,7 @@ export function createGitHub(token: string): GitHub {
     request,
     probe,
     rest,
+    restKept,
     scopes: () => scopes,
     // Once the hour it describes is over, the allowance is full again whatever it said.
     rate: () => (rate && Date.now() < rate.resetAt ? rate : null),

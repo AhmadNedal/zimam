@@ -17,11 +17,12 @@ import ItemRow, { ROW_HEIGHT } from '@/components/ItemRow.vue'
 import { nothingFocused, useKeys, useMain } from '@/components/keys'
 import SyncFailed from '@/components/SyncFailed.vue'
 import { sameRef } from '@/lib/refs'
-import { displayRepo, gathered, highlighted, issueRef, itemRef, items, repos, status } from '@/stores/data'
+import { displayRepo, gathered, highlighted, issueRef, items, repos, status } from '@/stores/data'
 import { activeWorkspace, settings } from '@/stores/settings'
 import {
   activeView,
   closedLast,
+  wasClosed,
   isDefault,
   lastView,
   openIssue,
@@ -151,7 +152,7 @@ function takeBack() {
   const closed = closedLast.value
   closedLast.value = null
   if (!closed || !nothingFocused()) return
-  const index = rows.value.findIndex((item) => sameRef(itemRef(item), closed))
+  const index = rows.value.findIndex((item) => wasClosed(item, closed))
   if (index >= 0) focusRow(index)
 }
 watch(closedLast, takeBack, { flush: 'post' })

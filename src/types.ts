@@ -4,7 +4,8 @@ export const DENSITIES = ['comfortable', 'compact'] as const
 export const ROW_PARTS = ['labels', 'author', 'assignees', 'comments', 'review', 'checks', 'size'] as const
 export const PRESETS = ['open', 'issues', 'prs', 'awaiting', 'mine', 'quiet', 'archive'] as const
 
-export const ITEM_KINDS = ['issue', 'pr'] as const
+/** What the list shows: issues, pull requests, and the reader's own branches that have no pull request yet. */
+export const ITEM_KINDS = ['issue', 'pr', 'branch'] as const
 export const ITEM_STATES = ['open', 'closed', 'merged'] as const
 /** `required` waits on a review GitHub requires. `optional` needs none: the branch doesn't require one. */
 export const REVIEWS = ['draft', 'required', 'optional', 'approved', 'changes'] as const
@@ -145,7 +146,9 @@ export interface Item {
   id: string
   kind: ItemKind
   repoId: string
+  /** 0 for a branch, which has none. */
   number: number
+  /** A branch's is its name. */
   title: string
   url: string
   state: ItemState

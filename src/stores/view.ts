@@ -13,6 +13,7 @@ import {
   parseRef,
   pullPath,
   pullUrl,
+  sameHead,
   sameRef,
   subjectKey,
   type CompareAddress,
@@ -24,9 +25,10 @@ import {
 } from '@/lib/refs'
 import { randomId } from '@/lib/text'
 import { i18n } from '@/locale'
-import type { ItemKind, View } from '@/types'
+import type { Item, ItemKind, View } from '@/types'
 
-import { context, itemRef, items } from './data'
+import { ownBranches } from './branches'
+import { context, itemBranches, itemRef, items } from './data'
 import { activeWorkspace, settings, WORKSPACE_PARAM } from './settings'
 
 export const filters = reactive<Filters>(fromQuery(location.search))
@@ -172,12 +174,18 @@ export function showCompare(compare: CompareAddress) {
   openOwnPage('compare', compareLink(compare, activeWorkspace.value?.id))
 }
 
-/** The issue or pull request closed last, for its row in the list to take the focus back. */
-export const closedLast = ref<IssueRef | null>(null)
-watch([openIssue, openPull], ([issue, pull], [issueBefore, pullBefore]) => {
+/** The issue, pull request or branch closed last, for its row in the list to take the focus back. */
+export const closedLast = ref<IssueRef | CompareAddress | null>(null)
+watch([openIssue, openPull, openCompare], ([issue, pull, compare], [issueBefore, pullBefore, compareBefore]) => {
   // A copy, so closing the same one again counts as news.
-  if ((issueBefore && !issue) || (pullBefore && !pull)) closedLast.value = { ...(issueBefore ?? pullBefore)! }
+  const closed = (issueBefore && !issue && issueBefore) || (pullBefore && !pull && pullBefore)
+  if (closed) closedLast.value = { ...closed }
+  else if (compareBefore && !compare) closedLast.value = { ...compareBefore }
 })
+
+/** Whether a listed item is what was closed last. */
+export const wasClosed = (item: Item, closed: IssueRef | CompareAddress) =>
+  'number' in closed ? sameRef(itemRef(item), closed) : sameHead(itemBranches(item), closed)
 
 /** Leaves the pull request or the comparison for the page it was opened from, or the list when its address opened it. */
 export function leavePull() {
@@ -277,12 +285,18 @@ export function resetFilters() {
   Object.assign(filters, defaultFilters())
 }
 
-export const result = computed(() => applyFilters(items.value.values(), filters, context.value))
+/** What the list looks through: the issues and pull requests, and the reader's branches without one. */
+function* listed(): Iterable<Item> {
+  yield* items.value.values()
+  yield* ownBranches.value
+}
+
+export const result = computed(() => applyFilters(listed(), filters, context.value))
 
 export const viewCounts = computed(() => {
   const views = activeWorkspace.value?.views ?? []
   const counts = countEach(
-    items.value.values(),
+    listed(),
     views.map((view) => fromQuery(view.query)),
     context.value,
   )
@@ -348,20 +362,34 @@ export function viewLink(view: View): string {
   return `${location.origin}${link('items', activeWorkspace.value?.id, view.query)}`
 }
 
-/** The issues or the pull requests the list shows, in its order, and the one before and after `open` among them. */
-export function neighborsIn(kind: ItemKind, open: () => IssueRef | null) {
+/**
+ * The items of a kind the list shows, in its order, as `place` says where each is, and the one before and after the
+ * open one, which `isOpen` knows, among them.
+ */
+function around<T>(kind: ItemKind, place: (item: Item) => T | null, isOpen: (each: T) => boolean) {
   return computed(() => {
-    const listed = result.value.items.flatMap((item) => (item.kind === kind ? (itemRef(item) ?? []) : []))
-    const at = listed.findIndex((each) => sameRef(each, open()))
+    const shown = result.value.items.flatMap((item) => (item.kind === kind ? (place(item) ?? []) : []))
+    const at = shown.findIndex(isOpen)
     return {
-      previous: at > 0 ? listed[at - 1] : null,
-      next: at >= 0 ? (listed[at + 1] ?? null) : null,
+      previous: at > 0 ? shown[at - 1] : null,
+      next: at >= 0 ? (shown[at + 1] ?? null) : null,
       at,
-      of: listed.length,
+      of: shown.length,
     }
   })
 }
 
-// Moving between the list's pull requests, from one's page.
-export const neighbors = neighborsIn('pr', () => openPull.value)
-export const movePull = (to: IssueRef | null) => to && showPull(to, pullPart.value)
+/** The issues or the pull requests the list shows, in its order, and the one before and after `open` among them. */
+export const neighborsIn = (kind: 'issue' | 'pr', open: () => IssueRef | null) =>
+  around(kind, itemRef, (each) => sameRef(each, open()))
+
+// Moving between the list's pull requests from one's page, and between its branches from a branch's.
+const pullNeighbors = neighborsIn('pr', () => openPull.value)
+const branchNeighbors = around('branch', itemBranches, (each) => sameHead(each, openCompare.value))
+/** The open page's neighbors in the list: its pull requests, or its branches for two branches compared. */
+export const neighbors = computed(() => (openCompare.value ? branchNeighbors.value : pullNeighbors.value))
+export function moveTo(to: IssueRef | CompareAddress | null) {
+  if (!to) return
+  if ('number' in to) showPull(to, pullPart.value)
+  else showCompare(to)
+}

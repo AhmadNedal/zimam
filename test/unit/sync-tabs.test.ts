@@ -88,6 +88,7 @@ function gitHub(closed: Promise<void>, asked: () => void): GitHub {
     request: async (text, variables) => ({ data: await query(text, variables), errors: [] }),
     probe: async () => 'same',
     rest: () => Promise.reject(new Error('unused')),
+    restKept: () => Promise.reject(new Error('unused')),
     scopes: () => ['repo'],
     rate: () => null,
   }
@@ -99,6 +100,7 @@ const waiting: GitHub = {
   request: () => Promise.reject(new GitHubError('Rate limited', 'rate', Date.now() + 60_000)),
   probe: async () => 'failed',
   rest: () => Promise.reject(new Error('unused')),
+  restKept: () => Promise.reject(new Error('unused')),
   scopes: () => null,
   rate: () => null,
 }
@@ -134,6 +136,7 @@ const world = (found: RawItem[]): GitHub => {
     request: async (text, variables) => ({ data: await query(text, variables), errors: [] }),
     probe: async () => 'same',
     rest: () => Promise.reject(new Error('unused')),
+    restKept: () => Promise.reject(new Error('unused')),
     scopes: () => ['repo'],
     rate: () => null,
   }

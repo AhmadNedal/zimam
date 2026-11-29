@@ -29,6 +29,9 @@ export const PULL_LOOKS: Record<PullState, { icon: string; color: string; pill: 
   closed: { icon: 'i-octicon-git-pull-request-closed-16', color: 'text-error', pill: 'bg-error/10 text-error' },
 }
 
+/** How one of the reader's branches looks in the list, before its pull request. */
+export const BRANCH_LOOK = { icon: 'i-octicon-git-branch-16', color: 'text-toned' }
+
 /** How two branches compared look before their pull request: quiet, as a draft. */
 export const COMPARE_LOOK = { icon: 'i-octicon-git-compare-16', color: 'text-muted', pill: 'bg-elevated text-toned' }
 

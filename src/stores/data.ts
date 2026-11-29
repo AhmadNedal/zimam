@@ -5,7 +5,7 @@ import { readCheckRuns, type CheckRuns, type CheckSubject } from '@/lib/checks'
 import type { Context } from '@/lib/filters'
 import { createGitHub, type GitHub } from '@/lib/github'
 import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
-import type { IssueRef } from '@/lib/refs'
+import type { CompareAddress, IssueRef } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { idleStatus, syncKey, Syncer, TICK, type SyncStatus, type SyncStore } from '@/lib/sync'
 import { noOne, type Item, type Me, type Repo, type Workspace } from '@/types'
@@ -29,10 +29,16 @@ export const loaded = ref(false)
 export const owners = computed(() => new Map([...repos.value.values()].map((repo) => [repo.owner, repo.ownerAvatar])))
 const oneOwner = computed(() => owners.value.size <= 1)
 
-/** Where a listed item lives, or null for a repository that isn't loaded. */
+/** Where a listed issue or pull request lives, or null for a branch, or for a repository that isn't loaded. */
 export function itemRef(item: Item): IssueRef | null {
   const repo = repos.value.get(item.repoId)
-  return repo ? { repo: repo.fullName, number: item.number } : null
+  return repo && item.kind !== 'branch' ? { repo: repo.fullName, number: item.number } : null
+}
+
+/** The branches a listed branch compares, from its repository's default branch, or null for any other item. */
+export function itemBranches(item: Item): CompareAddress | null {
+  const repo = repos.value.get(item.repoId)
+  return repo && item.kind === 'branch' ? { repo: repo.fullName, base: null, head: item.title } : null
 }
 
 /** Where a listed issue lives, or null for a pull request or a repository that isn't loaded. */

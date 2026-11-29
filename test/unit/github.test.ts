@@ -112,6 +112,25 @@ describe('createGitHub', () => {
   })
 })
 
+describe('restKept', () => {
+  it('asks again with the last answer, and keeps it while GitHub says it’s unchanged', async () => {
+    const fetch = answering(
+      () => json([1], 200, { etag: '"a"' }),
+      () => new Response(null, { status: 304 }),
+      () => json([1, 2], 200, { etag: '"b"' }),
+    )
+    const gh = createGitHub('t')
+    expect(await gh.restKept('/repos/acme/web/activity')).toEqual([1])
+    expect(await gh.restKept('/repos/acme/web/activity')).toEqual([1])
+    expect(await gh.restKept('/repos/acme/web/activity')).toEqual([1, 2])
+    const headers = fetch.mock.calls.map(
+      ([, init]) => (init?.headers as Record<string, string> | undefined)?.['If-None-Match'],
+    )
+    expect(headers).toEqual([undefined, '"a"', '"a"'])
+    expect(fetch.mock.calls[0][1]?.cache).toBe('no-store')
+  })
+})
+
 describe('probe', () => {
   it('asks again with the last answer, and hears whether it changed', async () => {
     const fetch = answering(

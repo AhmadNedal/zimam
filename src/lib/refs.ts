@@ -141,6 +141,10 @@ export function parseCompareLink(text: string): CompareAddress | null {
   return url.origin === location.origin ? parseComparePath(url.pathname) : null
 }
 
+/** Whether two addresses compare the same head, whatever its base: a listed branch's page. */
+export const sameHead = (a: CompareAddress | null, b: CompareAddress | null) =>
+  !!a && !!b && a.head === b.head && a.repo.toLowerCase() === b.repo.toLowerCase()
+
 /** Whether an address names both branches. */
 export const isComplete = (address: CompareAddress | null): address is CompareRef => !!address?.base && !!address.head
 
