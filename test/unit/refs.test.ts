@@ -156,9 +156,14 @@ describe('compare pages', () => {
     expect(newPullUrl(ref)).toBe('https://github.com/nuxt/nuxt/compare/main...onmax:docs/glossary?expand=1')
   })
 
+  it('name a head with the repository’s own owner as its own branch', () => {
+    expect(parseComparePath('/nuxt/nuxt/compare/main...NUXT:feat')?.head).toBe('feat')
+    expect(parseCompareLink('https://github.com/nuxt/nuxt/compare/main...nuxt:feat')?.head).toBe('feat')
+  })
+
   it('tell comparisons apart by their branches’ case, not their names’ or owners’', () => {
     const key = compareKey({ repo: 'Nuxt/Nuxt', base: 'main', head: 'Feat' })
-    expect(compareKey({ repo: 'nuxt/nuxt', base: 'main', head: 'NUXT:Feat' })).toBe(key)
+    expect(compareKey({ repo: 'nuxt/nuxt', base: 'main', head: 'Feat' })).toBe(key)
     expect(compareKey({ repo: 'nuxt/nuxt', base: 'main', head: 'feat' })).not.toBe(key)
     expect(compareKey({ repo: 'nuxt/nuxt', base: 'main', head: 'OnMax:Feat' })).toBe(
       'nuxt/nuxt/compare/main...onmax:Feat',

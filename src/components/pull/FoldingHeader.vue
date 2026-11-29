@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A page's header that folds to a thin row once the diff scrolls past it, and comes back at the top of the diff. The
-// pull request's and the comparison's: each gives what it says in full, and for its thin row a mark, a title that
-// unfolds it, and what goes at its end.
+// pull request's and the comparison's: each gives what it says in full, and for its thin row its state, a title
+// that unfolds it, and what goes at its end.
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
@@ -9,8 +9,11 @@ import { useI18n } from 'vue-i18n'
 
 import { easeOut } from '@/components/motion'
 import { scroller, scrolledBySelf } from '@/components/pull/navigation'
+import StatePill from '@/components/pull/StatePill.vue'
 
-defineSlots<{ default(): unknown; mark(): unknown; title(): unknown; end(): unknown }>()
+/** `state`: how the page's state looks, and its words, which the thin row shows as an icon. */
+defineProps<{ state: { look: { icon: string; color: string; pill: string }; text: string } }>()
+defineSlots<{ default(): unknown; title(): unknown; end(): unknown }>()
 const { t } = useI18n()
 
 const root = useTemplateRef<HTMLElement>('root')
@@ -125,7 +128,7 @@ onBeforeUnmount(() => {
         :class="folded ? 'delay-100 duration-300' : 'pointer-events-none opacity-0 duration-150'"
         :inert="!folded"
       >
-        <slot name="mark" />
+        <StatePill :look="state.look" :text="state.text" thin />
         <p class="min-w-0 flex-1 text-[14px] font-medium text-highlighted">
           <UTooltip :text="t('pull.showDetails')">
             <button

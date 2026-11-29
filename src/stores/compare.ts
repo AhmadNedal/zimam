@@ -3,7 +3,7 @@
 import { computed, shallowRef, watch } from 'vue'
 
 import { readBranches, type Branch } from '@/lib/compare'
-import { ownHead, splitHead } from '@/lib/refs'
+import { isForkHead } from '@/lib/refs'
 
 import { client } from './data'
 import { fillBase, openCompare, showCompare } from './view'
@@ -63,12 +63,12 @@ export function pickBranch(which: 'base' | 'head', name: string) {
 /** Whether the branches can swap places: both are named, and the head isn't a fork's, which can't be a base. */
 export const canSwap = computed(() => {
   const address = openCompare.value
-  return !!address?.base && !!address.head && ownHead(address.repo, address.head)
+  return !!address?.base && !!address.head && !isForkHead(address.head)
 })
 
 /** Compares the other way round: the head becomes the base. */
 export function swapBranches() {
   const address = openCompare.value
   if (!canSwap.value || !address?.base || !address.head) return
-  showCompare({ repo: address.repo, base: splitHead(address.repo, address.head).branch, head: address.base })
+  showCompare({ repo: address.repo, base: address.head, head: address.base })
 }

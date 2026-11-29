@@ -682,6 +682,7 @@
     "capped": "GitHub lists only the first 300 files of a comparison.",
     "noBranches": "{repo} has no branches yet",
     "searching": "Looking through every branch…",
-    "searchFailed": "Couldn't look through every branch."
+    "searchFailed": "Couldn't look through every branch.",
+    "pickBase": "Pick a base branch"
   }
 }

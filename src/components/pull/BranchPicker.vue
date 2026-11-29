@@ -71,7 +71,9 @@ const arrows = roving('button')
       size="sm"
       icon="i-octicon-git-branch-16"
       trailing-icon="i-octicon-triangle-down-16"
-      :aria-label="picked ? t(`compare.${which}Named`, { name: picked }) : t('compare.pickHead')"
+      :aria-label="
+        picked ? t(`compare.${which}Named`, { name: picked }) : t(`compare.pick${which === 'base' ? 'Base' : 'Head'}`)
+      "
       :ui="{ base: 'max-w-full min-w-0', leadingIcon: 'text-muted', trailingIcon: 'text-muted' }"
     >
       <span class="text-muted">{{ t(`compare.${which}`) }}</span>

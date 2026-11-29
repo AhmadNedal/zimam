@@ -1,7 +1,6 @@
 // A pull request, read whole for its own page: its conversation, reviews and threads, commits and changed files.
 import type { Checks, Label, Merge, Person, PullState, Review, ReviewStanding } from '@/types'
 
-import type { Heads } from './changes'
 import { COMMIT, LISTED_COMMIT, toCommit, type Commit } from './commits'
 import type { GitHub } from './github'
 import type { Who } from './people'
@@ -172,6 +171,9 @@ export type Entry =
   | { kind: 'rebased'; id: string; at: string; actor: Author | null; from: string; to: string }
   | { kind: 'merged'; id: string; at: string; actor: Author | null; into: string; commit: string | null }
 
+/** Where a pull request starts and ends, and how many files GitHub counts in it: its first answer says. */
+export type PullHeads = Pick<Pull, 'ref' | 'baseOid' | 'headOid' | 'changedFiles'>
+
 /** The branch a pull request merges, as GitHub names it: a fork's is `owner:branch`. */
 export const headLabel = (pull: Pick<Pull, 'cross' | 'headOwner' | 'head'>) =>
   joinHead(pull.cross ? pull.headOwner : null, pull.head)
@@ -334,17 +336,12 @@ function toEntries(nodes: Raw[], threads: ReviewThread[]): Entry[] {
  * `onHeads` hears where it starts and ends from the first answer, before a long one's other pages, so what it changed
  * can be read meanwhile.
  */
-export async function readPull(gh: GitHub, ref: IssueRef, onHeads?: (heads: Heads) => void): Promise<Pull> {
+export async function readPull(gh: GitHub, ref: IssueRef, onHeads?: (heads: PullHeads) => void): Promise<Pull> {
   const [owner, name] = ref.repo.split('/')
   const { data, errors } = await gh.request<Raw>(PULL, { owner, name, number: ref.number })
   const raw = data.repository?.pullRequest
   if (!raw) throw new Error(errors[0]?.message ?? 'No pull request in the answer')
-  onHeads?.({
-    repo: ref.repo,
-    baseOid: raw.baseRefOid,
-    headOid: raw.headRefOid,
-    pull: { number: ref.number, changedFiles: raw.changedFiles },
-  })
+  onHeads?.({ ref, baseOid: raw.baseRefOid, headOid: raw.headRefOid, changedFiles: raw.changedFiles })
 
   const [timeline, threadNodes, files] = await Promise.all(
     (['timelineItems', 'reviewThreads', 'files'] as const).map((list) => restOf(gh, raw.id, list, raw[list])),

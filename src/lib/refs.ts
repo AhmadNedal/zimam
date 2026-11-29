@@ -96,7 +96,8 @@ const encodeBranch = (name: string) =>
 
 /**
  * The compare page a path names, without the app's base, or null. GitHub's `base...head` compares from where the two
- * met, as a pull request does. Its `base..head`, which compares the two as they are, is no page here.
+ * met, as a pull request does. Its `base..head`, which compares the two as they are, is no page here. A head named
+ * with the repository's own owner is its own branch, and is named alone, as every other way to it names it.
  */
 function parseCompare(path: string): CompareAddress | null {
   const match = COMPARE_PATH.exec(path)
@@ -113,7 +114,7 @@ function parseCompare(path: string): CompareAddress | null {
   const at = named.indexOf('...')
   const [base, head] = at < 0 ? [null, named] : [named.slice(0, at), named.slice(at + 3)]
   if (head.includes('..') || base === '' || !head) return null
-  return { repo, base, head }
+  return { repo, base, head: ownHead(repo, head) ? splitHead(repo, head).branch : head }
 }
 
 /** The compare page a path names, or null. */
@@ -155,17 +156,20 @@ export function splitHead(repo: string, head: string): { owner: string; branch: 
   return at < 0 ? { owner: repo.split('/')[0], branch: head } : { owner: head.slice(0, at), branch: head.slice(at + 1) }
 }
 
-/** Whether a head is a branch of the repository's own, not a fork's, even named with its owner. */
-export const ownHead = (repo: string, head: string) =>
+/** Whether a head is a branch of the repository's own, even named with its owner. */
+const ownHead = (repo: string, head: string) =>
   splitHead(repo, head).owner.toLowerCase() === repo.split('/')[0].toLowerCase()
+
+/** Whether a head is a fork's branch, `owner:branch`, which can't be a base. */
+export const isForkHead = (head: string) => head.includes(':')
 
 /**
  * What tells a comparison apart. GitHub doesn't mind the case of a repository's or an owner's name, but git does a
- * branch's, and a head named with the repository's own owner is the same head.
+ * branch's.
  */
 export function compareKey({ repo, base, head }: CompareRef): string {
   const { owner, branch } = splitHead(repo, head)
-  return `${repo.toLowerCase()}/compare/${base}...${ownHead(repo, head) ? branch : `${owner.toLowerCase()}:${branch}`}`
+  return `${repo.toLowerCase()}/compare/${base}...${isForkHead(head) ? `${owner.toLowerCase()}:${branch}` : branch}`
 }
 
 /** What tells a pull request or two branches compared from the others, as the reader's record keeps them. */

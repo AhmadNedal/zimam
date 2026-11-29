@@ -23,7 +23,7 @@ import { hasCommits, MissingBranch, readComparison, type Comparison } from '@/li
 import { diffFiles, type FileDiff } from '@/lib/diff'
 import { generatedRules, generatedText } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
-import { headLabel, isPost, readPull, type Pull, type ReviewThread } from '@/lib/pull'
+import { headLabel, isPost, readPull, type Pull, type PullHeads, type ReviewThread } from '@/lib/pull'
 import {
   commitUrl,
   compareKey,
@@ -189,7 +189,7 @@ const sessionVisits = new Map<string, { at: number; head: string } | null>()
  * hasn't have no diff.
  */
 async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise<Subject> {
-  if (isPullRef(s.ref)) return readPull(s.gh, s.ref, onHeads)
+  if (isPullRef(s.ref)) return readPull(s.gh, s.ref, (pulled) => onHeads(headsOf(pulled)))
   const comparison = await readComparison(s.gh, s.ref)
   if (hasDiff(comparison)) onHeads(headsOf(comparison))
   return comparison
@@ -197,7 +197,8 @@ async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise
 
 // Every step writes into the session it started in: once another pull request opens, nothing reads that one again.
 async function open(ref: IssueRef | CompareRef, gh: GitHub) {
-  const s = newSession(ref, gh)
+  // A copy: the address changes by taking another, never in place.
+  const s = newSession({ ...ref }, gh)
   session.value = s
   if (isPullRef(ref)) s.listed = statusOf(listCopy(ref))
   s.readAt = Date.now()
@@ -301,7 +302,7 @@ const ticksCommits = (s: Session) =>
 
 export function reloadPull() {
   const ref = openSubject.value
-  return ref && client.value ? open({ ...ref }, client.value) : Promise.resolve()
+  return ref && client.value ? open(ref, client.value) : Promise.resolve()
 }
 
 /**
@@ -375,10 +376,10 @@ async function readAgain(s: Session): Promise<boolean> {
 }
 
 /** Where a pull request's or two branches' diff starts and ends, as reading its files needs it. */
-function headsOf(subject: Subject): Heads {
-  const heads = { repo: subject.ref.repo, baseOid: subject.baseOid, headOid: subject.headOid }
-  return isPull(subject)
-    ? { ...heads, pull: { number: subject.ref.number, changedFiles: subject.changedFiles } }
+function headsOf(read: PullHeads | Comparison): Heads {
+  const heads = { repo: read.ref.repo, baseOid: read.baseOid, headOid: read.headOid }
+  return 'changedFiles' in read
+    ? { ...heads, pull: { number: read.ref.number, changedFiles: read.changedFiles } }
     : heads
 }
 
@@ -1139,7 +1140,7 @@ watch(
   [openSubjectKey, client],
   () => {
     const ref = openSubject.value
-    if (ref && client.value) void open({ ...ref }, client.value)
+    if (ref && client.value) void open(ref, client.value)
     else session.value = null
   },
   { immediate: true },

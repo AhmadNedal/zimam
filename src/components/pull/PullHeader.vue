@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // The pull request's title, what it merges where, its size without generated files, and who has to act next.
 // Once the diff scrolls past it, it folds to a thin row, and it comes back at the top of the diff.
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -10,6 +9,7 @@ import { PULL_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
 import ChangeSize from '@/components/pull/ChangeSize.vue'
 import FoldingHeader from '@/components/pull/FoldingHeader.vue'
+import StatePill from '@/components/pull/StatePill.vue'
 import StatusChips from '@/components/pull/StatusChips.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
 import { headLabel } from '@/lib/pull'
@@ -24,19 +24,12 @@ const who = computed(() => (state.value === 'merged' ? pull.value?.mergedBy : pu
 </script>
 
 <template>
-  <FoldingHeader v-if="pull">
+  <FoldingHeader v-if="pull" :state="{ look: PULL_LOOKS[state], text: t(`pull.states.${state}`) }">
     <h1 class="text-lg leading-7 font-medium text-highlighted" dir="auto">
       {{ pull.title }} <span class="font-normal text-muted">#{{ pull.ref.number }}</span>
     </h1>
     <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted">
-      <span
-        class="inline-flex h-6 items-center gap-1.5 rounded-full ps-2 pe-2.5 font-medium"
-        :class="PULL_LOOKS[state].pill"
-      >
-        <UIcon :name="PULL_LOOKS[state].icon" class="size-4" :class="PULL_LOOKS[state].color" />{{
-          t(`pull.states.${state}`)
-        }}
-      </span>
+      <StatePill :look="PULL_LOOKS[state]" :text="t(`pull.states.${state}`)" />
       <span class="inline-flex items-center gap-1.5">
         <i18n-t
           :keypath="state === 'merged' ? 'pull.merged' : state === 'closed' ? 'pull.wanted' : 'pull.wants'"
@@ -63,12 +56,6 @@ const who = computed(() => (state.value === 'merged' ? pull.value?.mergedBy : pu
       <ChangeSize />
       <StatusChips />
     </div>
-    <template #mark>
-      <span class="grid size-6 shrink-0 place-items-center rounded-full" :class="PULL_LOOKS[state].pill">
-        <UIcon :name="PULL_LOOKS[state].icon" class="size-3.5" :class="PULL_LOOKS[state].color" />
-        <span class="sr-only">{{ t(`pull.states.${state}`) }}</span>
-      </span>
-    </template>
     <template #title>
       <span class="truncate" dir="auto">{{ pull.title }}</span>
       <span class="shrink-0 font-normal text-muted">#{{ pull.ref.number }}</span>
