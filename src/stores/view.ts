@@ -7,6 +7,7 @@ import {
   parsePullPath,
   parseRef,
   pullPath,
+  refKey,
   sameRef,
   type IssueRef,
   type PullAddress,
@@ -43,6 +44,8 @@ export const openIssue = ref<IssueRef | null>(page.value === 'items' ? issueAt(l
 const startPull = parsePullPath(location.pathname)
 /** The pull request on its own page, and the part of it shown beside the diff. */
 export const openPull = ref<IssueRef | null>(startPull?.ref ?? null)
+/** The open pull request's key, which changes only when another one opens. */
+export const openPullKey = computed(() => (openPull.value ? refKey(openPull.value) : null))
 export const pullPart = ref<PullPart>(startPull?.part ?? 'conversation')
 /** The commits the diff shows, as the address names them. Null for all the changes. */
 export const pullScope = ref<Run | null>(startPull?.run ?? null)

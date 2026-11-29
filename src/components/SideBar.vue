@@ -8,6 +8,7 @@ import { useI18n } from 'vue-i18n'
 
 import BrandMark from '@/components/BrandMark.vue'
 import LanguageSwitch from '@/components/LanguageSwitch.vue'
+import MoreMenu from '@/components/MoreMenu.vue'
 import NavRow from '@/components/NavRow.vue'
 import SyncStatus from '@/components/SyncStatus.vue'
 import { progress } from '@/stores/data'
@@ -134,17 +135,7 @@ function viewMenu(view: View): DropdownMenuItem[][] {
             @pick="pick(view)"
           >
             <template #actions>
-              <!-- The icon draws its dots half a pixel above its middle, so it's moved down that much. -->
-              <UDropdownMenu :items="viewMenu(view)" :content="{ align: 'end' }">
-                <UButton
-                  icon="i-octicon-kebab-horizontal-16"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :ui="{ leadingIcon: 'translate-y-[0.5px]' }"
-                  :aria-label="t('views.options', { name: viewName(view) })"
-                />
-              </UDropdownMenu>
+              <MoreMenu :items="viewMenu(view)" :label="t('views.options', { name: viewName(view) })" />
             </template>
           </NavRow>
         </li>

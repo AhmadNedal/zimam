@@ -18,6 +18,7 @@ import {
   onBring,
   reveal,
   scroller as diffScroller,
+  sectionOf,
   showFile,
 } from '@/components/pull/navigation'
 import { showPart } from '@/components/pull/parts'
@@ -71,7 +72,6 @@ const index = computed(() =>
 const current = computed(() => shownFiles.value[index.value] ?? null)
 
 // FileDiff's marks: each file's section, and in it its sticky header, where each change starts and its new lines.
-const sectionOf = (path: string) => scroller.value?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)
 /** Where the diff's lines start showing: under the sticky header of the file at the top. */
 function readingTop(box: HTMLElement) {
   const header = box.querySelector('[data-path] > header')

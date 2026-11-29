@@ -4,9 +4,8 @@
 // anew each time it opens. A pull request starts afresh.
 import { computed, reactive, ref, watch } from 'vue'
 
-import { refKey } from '@/lib/refs'
 import { allViewed, shownFiles, type PullFile } from '@/stores/pull'
-import { openPull } from '@/stores/view'
+import { openPullKey } from '@/stores/view'
 
 /** A folder: the folders and files right in it, and every file under it, however deep. */
 export interface Folder {
@@ -63,77 +62,61 @@ const viewedFolders = computed(() => {
   return new Set(viewed.map((folder) => folder.path))
 })
 
-const closed = reactive(new Set<string>())
-// Of those, the folders that folded themselves.
-const foldedViewed = reactive(new Set<string>())
-const keptOpen = new Set<string>()
+/** How a folder was folded or opened: by hand, or folded by itself once its files were all viewed. */
+type Fold = 'folded' | 'opened' | 'self'
+const folds = reactive(new Map<string, Fold>())
 let wasViewed = new Set<string>()
-watch(
-  () => openPull.value && refKey(openPull.value),
-  () => {
-    filter.value = ''
-    closed.clear()
-    foldedViewed.clear()
-    keptOpen.clear()
-    wasViewed = new Set()
-  },
-)
+watch(openPullKey, () => {
+  filter.value = ''
+  folds.clear()
+  wasViewed = new Set()
+})
 watch(
   viewedFolders,
   (now) => {
-    for (const path of now)
-      if (!wasViewed.has(path) && !keptOpen.has(path) && !closed.has(path)) {
-        closed.add(path)
-        foldedViewed.add(path)
-      }
-    for (const path of wasViewed)
-      if (!now.has(path) && foldedViewed.has(path)) {
-        closed.delete(path)
-        foldedViewed.delete(path)
-      }
+    for (const path of now) if (!wasViewed.has(path) && !folds.has(path)) folds.set(path, 'self')
+    for (const path of wasViewed) if (!now.has(path) && folds.get(path) === 'self') folds.delete(path)
     wasViewed = now
   },
   { immediate: true },
 )
 
-/** Whether a folder is folded. While the filter looks for files, the folders that folded themselves show open. */
-export const isFolded = (path: string) => closed.has(path) && !(needle.value && foldedViewed.has(path))
+/** Whether a fold shows: while the filter looks for files, the folders that folded themselves show open. */
+const shows = (how: Fold | undefined) => how === 'folded' || (how === 'self' && !needle.value)
+
+export const isFolded = (path: string) => shows(folds.get(path))
+
+/** Whether a viewed folder is open: one folds itself, so it's open only once opened by hand. */
+const viewedOpen = (path: string) => viewedFolders.value.has(path) && folds.get(path) === 'opened'
 
 function fold(path: string, folded: boolean) {
-  foldedViewed.delete(path)
-  if (folded) {
-    closed.add(path)
-    keptOpen.delete(path)
-  } else {
-    closed.delete(path)
-    if (viewedFolders.value.has(path)) keptOpen.add(path)
-  }
+  if (folded) folds.set(path, 'folded')
+  else if (viewedFolders.value.has(path)) folds.set(path, 'opened')
+  else folds.delete(path)
 }
 
 /** Folds a folder by hand, or opens it. */
 export const toggleFold = (path: string) => fold(path, !isFolded(path))
 
-/** Folds every folder the tree shows, however deep, as by hand, or opens every one. */
+/** The folders the tree shows rows for, however deep. */
+const rowFolders = computed(() => [...foldersIn(tree.value)].filter(ownRow))
+
+/** Folds every folder the tree shows, as by hand, or opens every one. */
 export function foldAll(folded: boolean) {
-  for (const folder of foldersIn(tree.value)) fold(folder.path, folded)
+  for (const { path } of rowFolders.value) fold(path, folded)
 }
 
 /** Folds the viewed folders the tree shows open, as they'd fold themselves: each opens again once a file isn't viewed. */
 export function foldViewed() {
-  for (const { path } of foldersIn(tree.value))
-    if (viewedFolders.value.has(path) && !closed.has(path)) {
-      closed.add(path)
-      foldedViewed.add(path)
-      keptOpen.delete(path)
-    }
+  for (const { path } of rowFolders.value) if (viewedOpen(path)) folds.set(path, 'self')
 }
 
-/** What folding them all can change, by the folders with rows: `all` folds one, `none` opens one, `viewed` folds one. */
+/** What folding them all can change: `all` folds a folder, `none` opens one, `viewed` folds one. */
 export const canFold = computed(() => {
-  const rows = [...foldersIn(tree.value)].filter(ownRow)
+  const rows = rowFolders.value
   return {
     all: rows.some((folder) => !isFolded(folder.path)),
     none: rows.some((folder) => isFolded(folder.path)),
-    viewed: rows.some((folder) => viewedFolders.value.has(folder.path) && !closed.has(folder.path)),
+    viewed: shows('self') && rows.some((folder) => viewedOpen(folder.path)),
   }
 })

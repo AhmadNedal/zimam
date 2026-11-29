@@ -38,7 +38,6 @@ useKeys({
   },
 })
 
-/** Folds every folder in the files tree, or opens every one, with the tree on screen. */
 function foldFolders(folded: boolean) {
   showPart('files')
   foldAll(folded)

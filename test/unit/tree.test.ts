@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 
 import type { PullFile } from '@/stores/pull'
 
@@ -11,7 +11,7 @@ vi.mock('@/stores/pull', () => ({
   shownFiles: shown,
   allViewed: (files: PullFile[]) => files.length > 0 && files.every((file) => viewed.has(file.path)),
 }))
-vi.mock('@/stores/view', () => ({ openPull: open }))
+vi.mock('@/stores/view', () => ({ openPullKey: computed(() => `${open.value.repo}#${open.value.number}`) }))
 
 const { canFold, filter, foldAll, foldViewed, isFolded, toggleFold } = await import('@/components/pull/tree')
 
@@ -88,6 +88,18 @@ describe('the files tree’s folds', () => {
   })
 
   it('folds the viewed folders left open, as they fold themselves, and leaves the rest', async () => {
+    open.value = { repo: 'o/r', number: 6 }
+    shown.value = ['src/lib/a.ts', 'src/b.ts', 'docs/c.md'].map(file)
+    await nextTick()
+    viewed.clear()
+    await view('src/lib/a.ts', 'docs/c.md')
+    toggleFold('src/lib')
+    toggleFold('docs')
+    expect(canFold.value.viewed).toBe(true)
+    // While the filter looks, they'd show open anyway.
+    filter.value = 'c.md'
+    expect(canFold.value.viewed).toBe(false)
+    filter.value = ''
     foldViewed()
     expect(['src', 'src/lib', 'docs'].map(isFolded)).toEqual([false, true, true])
     expect(canFold.value.viewed).toBe(false)
@@ -106,13 +118,13 @@ describe('the files tree’s folds', () => {
     foldAll(true)
     filter.value = ''
     expect(isFolded('packages/nuxt/src')).toBe(true)
+    expect(isFolded('packages')).toBe(false)
     expect(isFolded('docs')).toBe(false)
     foldAll(false)
     toggleFold('packages/nuxt/src')
     toggleFold('docs')
     // `packages` and `packages/nuxt` are open, but they show on `packages/nuxt/src`'s row, which is folded.
     expect(canFold.value).toEqual({ all: false, none: true, viewed: false })
-    shown.value = ['src/a.ts', 'src/b.ts', 'docs/c.md'].map(file)
   })
 
   it('starts another pull request with none folded and no filter', async () => {

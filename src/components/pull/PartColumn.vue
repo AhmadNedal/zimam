@@ -16,9 +16,12 @@ import { formatNumber } from '@/locale'
 import { pullPart } from '@/stores/view'
 
 const { t } = useI18n()
-/** Each part's pane. One that `scrolls` scrolls as a whole; the files' tree keeps its filter in sight. */
-const PANES: Record<PullPart, { pane: Component; scrolls: boolean }> = {
-  files: { pane: FileTree, scrolls: false },
+/**
+ * Each part's pane, and the menu in its heading if it has one. One that `scrolls` scrolls as a whole; the files' tree
+ * keeps its filter in sight.
+ */
+const PANES: Record<PullPart, { pane: Component; scrolls: boolean; menu?: Component }> = {
+  files: { pane: FileTree, scrolls: false, menu: FoldMenu },
   conversation: { pane: PullConversation, scrolls: true },
   commits: { pane: CommitList, scrolls: true },
   checks: { pane: ChecksList, scrolls: true },
@@ -36,7 +39,7 @@ const open = computed(() => parts.value.find((each) => each.part === pullPart.va
       formatNumber(open.count)
     }}</span>
     <span class="flex-1" />
-    <FoldMenu v-if="open.part === 'files'" />
+    <component :is="PANES[open.part].menu" v-if="PANES[open.part].menu" />
     <slot />
     <span
       v-if="open.viewed"
