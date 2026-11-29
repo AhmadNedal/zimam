@@ -40,13 +40,13 @@ const items = computed<DropdownMenuItem[][]>(() => {
   const diffs: DropdownMenuItem[] = [
     {
       label: t('pull.folding.foldDiffs'),
-      icon: 'i-octicon-fold-up-16',
+      icon: 'i-octicon-fold-16',
       disabled: !canFoldDiffs.value.all,
       onSelect: () => void foldDiffs(true),
     },
     {
       label: t('pull.folding.unfoldDiffs'),
-      icon: 'i-octicon-fold-down-16',
+      icon: 'i-octicon-unfold-16',
       disabled: !canFoldDiffs.value.none,
       onSelect: () => void foldDiffs(false),
     },
