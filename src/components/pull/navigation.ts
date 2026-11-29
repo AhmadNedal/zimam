@@ -9,6 +9,9 @@ import { openPull } from '@/stores/view'
 
 /** The diff's scroller, while the files view is on screen. */
 export const scroller = shallowRef<HTMLElement | null>(null)
+/** A file's section in the diff's scroller, from FileDiff's mark. */
+export const sectionOf = (path: string) =>
+  scroller.value?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)
 
 /** The file one at a time shows. */
 export const currentFile = ref<string | null>(null)
@@ -38,6 +41,24 @@ export async function showFile(path: string) {
   currentFile.value = path
   await nextTick()
   bring?.(path)
+}
+
+/**
+ * Changes what the diff shows, and shows it with the file being read where it was, as the files above it grow or
+ * shrink: the line read stays in place. The file comes to the top if it folds out of sight.
+ */
+export async function keepPlace(change: () => void) {
+  const reading = scroller.value?.scrollTop ? activeFile.value : null
+  const was = reading ? sectionOf(reading)?.getBoundingClientRect().top : undefined
+  change()
+  toDiff()
+  if (!reading || was === undefined) return
+  await nextTick()
+  const box = scroller.value
+  const now = sectionOf(reading)?.getBoundingClientRect()
+  if (!box || !now) return
+  if (was + now.height <= box.getBoundingClientRect().top) bring?.(reading)
+  else box.scrollTop += now.top - was
 }
 
 /** A thread asked for, until the file it's on, once on screen, shows its line. */

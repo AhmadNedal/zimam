@@ -17,6 +17,7 @@ import PartColumn from '@/components/pull/PartColumn.vue'
 import PartMark from '@/components/pull/PartMark.vue'
 import { fileFilter, parts, pickPart, sheetOpen, showPart } from '@/components/pull/parts'
 import PullHeader from '@/components/pull/PullHeader.vue'
+import { foldAll } from '@/components/pull/tree'
 import { PULL_PARTS } from '@/lib/refs'
 import { formatNumber, sides } from '@/locale'
 import { showAllChanges, stepCommits } from '@/stores/pull'
@@ -28,6 +29,7 @@ useKeys({
   parts: (_, index) => pickPart(PULL_PARTS[index]),
   commits: [() => stepCommits(-1), () => stepCommits(1)],
   allChanges: showAllChanges,
+  folders: [() => foldFolders(true), () => foldFolders(false)],
   search: async () => {
     showPart('files')
     await nextTick()
@@ -35,6 +37,11 @@ useKeys({
     requestAnimationFrame(() => fileFilter.value?.focus())
   },
 })
+
+function foldFolders(folded: boolean) {
+  showPart('files')
+  foldAll(folded)
+}
 
 // The strip's marker slides to the middle of the open part's icon.
 const strip = useTemplateRef<HTMLElement>('strip')

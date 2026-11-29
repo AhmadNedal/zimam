@@ -7,12 +7,12 @@ import { useI18n } from 'vue-i18n'
 
 import { kbds, useKeys, useMain } from '@/components/keys'
 import PullLayout from '@/components/pull/PullLayout.vue'
-import { pullUrl, refKey } from '@/lib/refs'
+import { pullUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
 import { syncNow } from '@/stores/data'
 import { problem, pull, refreshPull, reloadPull } from '@/stores/pull'
 import { openSettings } from '@/stores/ui'
-import { activeView, leavePull, movePull, neighbors, openPull, viewName } from '@/stores/view'
+import { activeView, leavePull, movePull, neighbors, openPull, openPullKey, viewName } from '@/stores/view'
 
 const { t } = useI18n()
 useKeys({
@@ -118,6 +118,6 @@ const url = computed(() => pull.value?.url ?? (openPull.value ? pullUrl(openPull
         />
       </div>
     </div>
-    <PullLayout v-else-if="openPull" :key="refKey(openPull)" class="enter" />
+    <PullLayout v-else-if="openPullKey" :key="openPullKey" class="enter" />
   </div>
 </template>

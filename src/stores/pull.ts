@@ -29,7 +29,7 @@ import type { FileMode, Item } from '@/types'
 import { client, itemRef, items, status } from './data'
 import { activeWorkspace, postShown, settings } from './settings'
 import { sharedRecord } from './shared'
-import { openPull, pullScope } from './view'
+import { openPull, openPullKey, pullScope } from './view'
 
 // --- What the reader saw: visits, viewed files, and a pull request's own file mode ----------------------------------
 
@@ -713,7 +713,7 @@ export const freshCounts = computed(() => {
 
 // --- Viewed ---------------------------------------------------------------------------------------------------------
 
-const seenNow = computed(() => (openPull.value ? seenAll[refKey(openPull.value)] : undefined))
+const seenNow = computed(() => (openPullKey.value ? seenAll[openPullKey.value] : undefined))
 
 /** A file's version at a `commit:path`, NO_FILE for a side it doesn't have, or undefined while it isn't known. */
 const versionAt = (s: Session, at: string | null) => (at === null ? NO_FILE : s.versions.get(at))
@@ -1007,7 +1007,7 @@ globalThis.document?.addEventListener('visibilitychange', catchUp)
 
 // Opens the pull request the address names, once a workspace can read it.
 watch(
-  [() => openPull.value && refKey(openPull.value), client],
+  [openPullKey, client],
   () => {
     if (openPull.value && client.value) void open(openPull.value, client.value)
     else session.value = null

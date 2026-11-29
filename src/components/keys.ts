@@ -37,6 +37,7 @@ export const SHORTCUTS = {
   pulls: { group: 'pull', keys: ['J', 'K'] },
   commits: { group: 'pull', keys: ['[', ']'] },
   allChanges: { group: 'pull', keys: ['a'] },
+  folders: { group: 'pull', keys: ['z', 'Z'] },
   changes: { group: 'diff', keys: ['j', 'k'] },
   files: { group: 'diff', keys: ['n', 'p'] },
   viewed: { group: 'diff', keys: ['v'] },

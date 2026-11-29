@@ -116,12 +116,18 @@ describe('useKeys', () => {
     expect(help).toHaveBeenCalledOnce()
   })
 
-  it('in a dialog holding only a part that answers while it has the focus, like a sheet with the files tree, keeps what works everywhere quiet', () => {
+  it('in a dialog holding only a part that answers while it has the focus, like a sheet with the files tree, lets only that part answer', () => {
     const views = vi.fn()
+    const behind = vi.fn()
+    const tree = vi.fn()
     answering({ views }, { level: 'app' })
-    const sheet = answering({ viewed: () => {} }, { level: 'focus', dialog: true })
+    answering({ folders: behind })
+    const sheet = answering({ folders: tree }, { level: 'focus', dialog: true })
     press({ key: '1', code: 'Digit1' }, sheet.get('.plain').element)
+    press({ key: 'z', code: 'KeyZ' }, sheet.get('.plain').element)
     expect(views).not.toHaveBeenCalled()
+    expect(behind).not.toHaveBeenCalled()
+    expect(tree).toHaveBeenCalledOnce()
   })
 
   it('stops answering once the part is gone', () => {

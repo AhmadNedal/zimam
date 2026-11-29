@@ -343,6 +343,7 @@
       "pulls": "Next or previous pull request",
       "commits": "Previous or next commit",
       "allChanges": "Show all changes",
+      "folders": "Fold every folder in the files tree, or unfold them all",
       "changes": "Next or previous change",
       "files": "Next or previous file",
       "viewed": "Mark the file viewed, or the file or folder focused in the files tree"
@@ -505,6 +506,14 @@
     "fold": "Fold this file",
     "foldPost": "Fold this comment",
     "unfold": "Unfold this file",
+    "folding": {
+      "label": "Fold and unfold",
+      "foldFolders": "Fold all folders",
+      "unfoldFolders": "Unfold all folders",
+      "foldViewed": "Fold viewed folders",
+      "foldDiffs": "Fold all diffs",
+      "unfoldDiffs": "Unfold all diffs"
+    },
     "rewritten": "Too many changes to pair line by line in time, so the file shows as removed, then added.",
     "status": {
       "added": "Added",
