@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
+import { ownBranches } from '@/stores/branches'
+import { repos } from '@/stores/data'
 import {
   closeIssue,
   filters,
   go,
   itemsLink,
+  leavePull,
+  moveTo,
+  neighbors,
   openCompare,
   openedFrom,
   openIssue,
@@ -14,11 +19,15 @@ import {
   pasteCompare,
   pullPart,
   resetFilters,
+  result,
   showCompare,
   showIssue,
   showItems,
   showPull,
+  wasClosed,
+  closedLast,
 } from '@/stores/view'
+import type { BranchItem, Repo } from '@/types'
 
 const back = () =>
   new Promise((resolve) => {
@@ -215,5 +224,50 @@ describe('two branches compared', () => {
     expect(paste('https://github.com/acme/web/compare/main...feat/x')).toBe(true)
     expect(page.value).toBe('compare')
     expect(openCompare.value).toEqual(BRANCHES)
+  })
+})
+
+// One of the reader's branches, as the list has it.
+const branch = (name: string, at: string) =>
+  ({
+    id: `branch acme/web ${name}`,
+    kind: 'branch',
+    branch: name,
+    head: 'h1',
+    repoId: 'R1',
+    number: null,
+    title: name,
+    url: '',
+    state: 'open',
+    notPlanned: false,
+    author: { login: 'ali', avatarUrl: '' },
+    assignees: [],
+    labels: [],
+    comments: 0,
+    createdAt: at,
+    updatedAt: at,
+    review: null,
+    checks: null,
+    merge: null,
+    diff: null,
+  }) as BranchItem
+
+describe('the reader’s branches in the list', () => {
+  it('show in the list, step from one’s page to the next, and give the focus back to the last one’s row', async () => {
+    repos.value = new Map([['R1', { id: 'R1', fullName: 'acme/web', isArchived: false } as Repo]])
+    ownBranches.value = [branch('feat', '2026-11-29T10:00:00Z'), branch('fix', '2026-11-29T09:00:00Z')]
+    showItems({ kind: ['branch'] })
+    expect(result.value.items.map((item) => item.title)).toEqual(['feat', 'fix'])
+    showCompare({ repo: 'acme/web', base: null, head: 'feat' })
+    expect(neighbors.value).toMatchObject({ at: 0, of: 2, next: { repo: 'acme/web', head: 'fix' } })
+    moveTo(neighbors.value.next)
+    expect(openCompare.value).toMatchObject({ head: 'fix' })
+    const left = popped()
+    leavePull()
+    await left
+    const [feat, fix] = result.value.items
+    expect(wasClosed(fix, closedLast.value!)).toBe(true)
+    expect(wasClosed(feat, closedLast.value!)).toBe(false)
+    ownBranches.value = []
   })
 })

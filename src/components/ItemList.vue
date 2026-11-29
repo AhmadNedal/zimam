@@ -17,11 +17,12 @@ import ItemRow, { ROW_HEIGHT } from '@/components/ItemRow.vue'
 import { nothingFocused, useKeys, useMain } from '@/components/keys'
 import SyncFailed from '@/components/SyncFailed.vue'
 import { sameRef } from '@/lib/refs'
-import { displayRepo, gathered, highlighted, issueRef, itemRef, items, repos, status } from '@/stores/data'
+import { displayRepo, gathered, highlighted, issueRef, items, repos, status } from '@/stores/data'
 import { activeWorkspace, settings } from '@/stores/settings'
 import {
   activeView,
   closedLast,
+  wasClosed,
   isDefault,
   lastView,
   openIssue,
@@ -30,7 +31,7 @@ import {
   result,
   viewName,
 } from '@/stores/view'
-import type { Item } from '@/types'
+import type { ListItem } from '@/types'
 
 const { t } = useI18n()
 const scroller = useTemplateRef<HTMLElement>('scroller')
@@ -38,9 +39,9 @@ const rows = computed(() => result.value.items)
 // What the list knows a row by: its item, which keeps its row when the rows above it go.
 const keyAt = (index: number): string | number => rows.value[index]?.id ?? index
 
-const isOpen = (item: Item) => sameRef(openIssue.value, issueRef(item))
+const isOpen = (item: ListItem) => sameRef(openIssue.value, issueRef(item))
 
-function rowProps(item: Item) {
+function rowProps(item: ListItem) {
   const repo = repos.value.get(item.repoId)
   return {
     item,
@@ -151,7 +152,7 @@ function takeBack() {
   const closed = closedLast.value
   closedLast.value = null
   if (!closed || !nothingFocused()) return
-  const index = rows.value.findIndex((item) => sameRef(itemRef(item), closed))
+  const index = rows.value.findIndex((item) => wasClosed(item, closed))
   if (index >= 0) focusRow(index)
 }
 watch(closedLast, takeBack, { flush: 'post' })

@@ -10,7 +10,7 @@ import {
   toQuery,
   type Context,
 } from '@/lib/filters'
-import { noOne, type Item, type Repo } from '@/types'
+import { noOne, type BranchItem, type Item, type Repo } from '@/types'
 
 const NOW = Date.parse('2026-11-21T12:00:00Z')
 const DAY = 86_400_000
@@ -121,13 +121,23 @@ describe('toQuery and fromQuery', () => {
 
 describe('toggleValue', () => {
   it('switches between two values, and unpicks the one picked', () => {
+    const filters = { ...defaultFilters(), status: [] }
+    toggleValue(filters, 'status', 'active')
+    expect(filters.status).toEqual(['active'])
+    toggleValue(filters, 'status', 'archived')
+    expect(filters.status).toEqual(['archived'])
+    toggleValue(filters, 'status', 'archived')
+    expect(filters.status).toEqual([])
+  })
+
+  it('adds picks up among more values, as issues, pull requests and branches', () => {
     const filters = defaultFilters()
+    toggleValue(filters, 'kind', 'pr')
+    toggleValue(filters, 'kind', 'branch')
+    expect(filters.kind).toEqual(['pr', 'branch'])
     toggleValue(filters, 'kind', 'issue')
-    expect(filters.kind).toEqual(['issue'])
-    toggleValue(filters, 'kind', 'pr')
-    expect(filters.kind).toEqual(['pr'])
-    toggleValue(filters, 'kind', 'pr')
-    expect(filters.kind).toEqual([])
+    // All three are as none: the address leaves them out.
+    expect(toQuery(filters)).toBe('')
   })
 
   it('takes one time range at a time', () => {
@@ -224,6 +234,21 @@ describe('applyFilters', () => {
       ctx,
     )
     expect(found.items).toHaveLength(1)
+  })
+
+  it('searches a branch by its name and repository, which has no number', () => {
+    const branch: BranchItem = {
+      ...item('b', { title: 'feat/login' }),
+      kind: 'branch',
+      branch: 'feat/login',
+      head: 'h1',
+      number: null,
+      checks: null,
+    }
+    const search = (q: string) => applyFilters([branch], { ...defaultFilters(), q }, ctx).items
+    expect(search('feat/login acme/web')).toHaveLength(1)
+    expect(search('#0')).toHaveLength(0)
+    expect(search('#null')).toHaveLength(0)
   })
 
   it('searches a renamed repository by its new name, as `repo:` does', () => {

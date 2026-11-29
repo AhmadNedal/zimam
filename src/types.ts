@@ -4,7 +4,10 @@ export const DENSITIES = ['comfortable', 'compact'] as const
 export const ROW_PARTS = ['labels', 'author', 'assignees', 'comments', 'review', 'checks', 'size'] as const
 export const PRESETS = ['open', 'issues', 'prs', 'awaiting', 'mine', 'quiet', 'archive'] as const
 
+/** What the sync reads for the list: issues and pull requests. */
 export const ITEM_KINDS = ['issue', 'pr'] as const
+/** What the list shows: those, and the reader's own branches that have no pull request yet. */
+export const LISTED_KINDS = [...ITEM_KINDS, 'branch'] as const
 export const ITEM_STATES = ['open', 'closed', 'merged'] as const
 /** `required` waits on a review GitHub requires. `optional` needs none: the branch doesn't require one. */
 export const REVIEWS = ['draft', 'required', 'optional', 'approved', 'changes'] as const
@@ -22,6 +25,7 @@ export type RowParts = Record<RowPart, boolean>
 export type Preset = (typeof PRESETS)[number]
 
 export type ItemKind = (typeof ITEM_KINDS)[number]
+export type ListedKind = (typeof LISTED_KINDS)[number]
 export type ItemState = (typeof ITEM_STATES)[number]
 /** An issue is open, or closed as done, as not planned or as a duplicate. */
 export type IssueState = 'open' | 'completed' | 'notPlanned' | 'duplicate'
@@ -163,3 +167,15 @@ export interface Item {
   /** Lines added and removed, for pull requests. */
   diff: { additions: number; deletions: number } | null
 }
+
+/** One of the reader's branches without a pull request, as the list shows it: titled by its name, with no number. */
+export interface BranchItem extends Omit<Item, 'kind' | 'number'> {
+  kind: 'branch'
+  branch: string
+  /** The commit it's at, whose checks are its. */
+  head: string
+  number: null
+}
+
+/** What the list shows. */
+export type ListItem = Item | BranchItem

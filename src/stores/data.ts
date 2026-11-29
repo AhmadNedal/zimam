@@ -1,14 +1,14 @@
 import { computed, reactive, ref, shallowRef, triggerRef, watch } from 'vue'
 
 import { deleteCache, seenKey } from '@/lib/cache'
-import { readCheckRuns, type CheckRuns, type CheckSubject } from '@/lib/checks'
+import { readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
 import type { Context } from '@/lib/filters'
 import { createGitHub, type GitHub } from '@/lib/github'
 import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
-import type { IssueRef } from '@/lib/refs'
+import { repoCommitUrl, type CompareAddress, type IssueRef } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { idleStatus, syncKey, Syncer, TICK, type SyncStatus, type SyncStore } from '@/lib/sync'
-import { noOne, type Item, type Me, type Repo, type Workspace } from '@/types'
+import { noOne, type Item, type ListItem, type Me, type Repo, type Workspace } from '@/types'
 
 import { now } from './clock'
 import { activeWorkspace, removeWorkspace } from './settings'
@@ -29,14 +29,20 @@ export const loaded = ref(false)
 export const owners = computed(() => new Map([...repos.value.values()].map((repo) => [repo.owner, repo.ownerAvatar])))
 const oneOwner = computed(() => owners.value.size <= 1)
 
-/** Where a listed item lives, or null for a repository that isn't loaded. */
-export function itemRef(item: Item): IssueRef | null {
+/** Where a listed issue or pull request lives, or null for a branch, or for a repository that isn't loaded. */
+export function itemRef(item: ListItem): IssueRef | null {
   const repo = repos.value.get(item.repoId)
-  return repo ? { repo: repo.fullName, number: item.number } : null
+  return repo && item.number !== null ? { repo: repo.fullName, number: item.number } : null
+}
+
+/** The branches a listed branch compares, from its repository's default branch, or null for any other item. */
+export function itemBranches(item: ListItem): CompareAddress | null {
+  const repo = repos.value.get(item.repoId)
+  return repo && item.kind === 'branch' ? { repo: repo.fullName, base: null, head: item.branch } : null
 }
 
 /** Where a listed issue lives, or null for a pull request or a repository that isn't loaded. */
-export const issueRef = (item: Item): IssueRef | null => (item.kind === 'issue' ? itemRef(item) : null)
+export const issueRef = (item: ListItem): IssueRef | null => (item.kind === 'issue' ? itemRef(item) : null)
 
 export function displayRepo(fullName: string): string {
   return oneOwner.value ? (fullName.split('/')[1] ?? fullName) : fullName
@@ -90,6 +96,11 @@ let opening = 0
 
 /** The open workspace's GitHub client, from the moment it's chosen. */
 export const client = shallowRef<GitHub | null>(null)
+/**
+ * The open workspace's client for what the list reads besides the sync, as the reader's branches: of its own, so what
+ * the reader opens doesn't wait behind it, and neither does the sync.
+ */
+export const backgroundClient = shallowRef<GitHub | null>(null)
 /** The open workspace's GitHub client. Throws without one. */
 export function gitHub(): GitHub {
   if (!client.value) throw new Error('No workspace')
@@ -143,6 +154,7 @@ async function open(ws: Workspace | null) {
   loaded.value = false
   const store = session()
   client.value = ws && createGitHub(ws.token)
+  backgroundClient.value = ws && createGitHub(ws.token)
   if (!ws || !client.value) return
   // The sync asks through a client of its own, with its own requests at a time, so what the reader opens doesn't wait
   // behind a page of the closed history.
@@ -168,8 +180,21 @@ export function syncNow(manual = false) {
 /** A read with the open workspace's client, which fails, rather than throws, without one. */
 const asking = <T>(read: () => Promise<T>): Promise<T> => Promise.resolve().then(read)
 
-/** The checks on an open pull request's last commit, read from GitHub when asked for. */
-export const checkRuns = (item: CheckSubject): Promise<CheckRuns> => asking(() => readCheckRuns(gitHub(), item))
+/** The checks on an open pull request's last commit, or on the commit a branch is at, read when asked for. */
+export const checkRuns = (item: ListItem): Promise<CheckRuns> =>
+  asking(() => {
+    if (item.kind !== 'branch') return readCheckRuns(gitHub(), item)
+    const repo = repos.value.get(item.repoId)
+    if (!repo) throw new Error('No repository')
+    return readCommitRuns(gitHub(), repo.fullName, item.head)
+  })
+
+/** Where GitHub shows those checks: the pull request's checks tab, or the commit's. */
+export function checksPage(item: ListItem): string {
+  if (item.kind !== 'branch') return `${item.url}/checks`
+  const repo = repos.value.get(item.repoId)
+  return repo ? `${repoCommitUrl(repo.fullName, item.head)}/checks` : item.url
+}
 
 /** An issue and its first comments, read from GitHub with the open workspace's token when it's opened. */
 export const issueThread = (issue: IssueRef, version?: string): Promise<Thread> =>

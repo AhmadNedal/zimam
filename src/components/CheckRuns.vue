@@ -8,10 +8,10 @@ import CheckRow from '@/components/CheckRow.vue'
 import { runsSummary } from '@/components/checks'
 import type { CheckRuns } from '@/lib/checks'
 import { formatNumber } from '@/locale'
-import { checkRuns, status } from '@/stores/data'
-import type { Item } from '@/types'
+import { checkRuns, checksPage, status } from '@/stores/data'
+import type { ListItem } from '@/types'
 
-const props = defineProps<{ item: Item }>()
+const props = defineProps<{ item: ListItem }>()
 const { t } = useI18n()
 
 const answer = ref<CheckRuns | null>(null)
@@ -59,7 +59,7 @@ watch(
 const summary = computed(() => runsSummary(answer.value?.runs ?? []))
 
 const more = computed(() => (answer.value ? answer.value.total - answer.value.runs.length : 0))
-const onGitHub = computed(() => `${props.item.url}/checks`)
+const onGitHub = computed(() => checksPage(props.item))
 </script>
 
 <template>

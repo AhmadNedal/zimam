@@ -2,6 +2,7 @@
 // how far apart, the commits on the head, and an open pull request between them, once there's one.
 import type { Checks } from '@/types'
 
+import { readPushes } from './activity'
 import { LISTED_COMMIT, toCommit, type Commit } from './commits'
 import type { GitHub } from './github'
 import { toChecks } from './queries'
@@ -137,40 +138,6 @@ async function readNamed(gh: GitHub, repo: string, query: string | null) {
   }
 }
 
-/** What GitHub's record of a repository's activity says of a change to one of its refs. */
-interface Activity {
-  ref: string
-  timestamp: string
-  activity_type: 'push' | 'force_push' | 'branch_creation' | 'branch_deletion' | 'pr_merge' | 'merge_queue_merge'
-  actor: { login: string; avatar_url: string } | null
-}
-
-const HEADS = 'refs/heads/'
-
-/**
- * The branches pushed to in the last month, the latest first, with who pushed last, as GitHub's record of the
- * repository's activity has them, a branch deleted since left out. One REST request.
- */
-async function readPushes(gh: GitHub, repo: string): Promise<Branch[]> {
-  const activity = await gh.rest<Activity[]>(`/repos/${repo}/activity?time_period=month&per_page=100`)
-  const done = new Set<string>()
-  const pushed: Branch[] = []
-  for (const change of activity) {
-    if (!change.ref.startsWith(HEADS)) continue
-    const name = change.ref.slice(HEADS.length)
-    if (done.has(name)) continue
-    done.add(name)
-    if (change.activity_type === 'branch_deletion') continue
-    const login = change.actor?.login ?? null
-    pushed.push({
-      name,
-      at: change.timestamp,
-      author: { login, name: login ?? '', avatarUrl: change.actor?.avatar_url ?? '' },
-    })
-  }
-  return pushed
-}
-
 /**
  * A repository's branches, the latest first: those pushed to in the last month, then the first 100 by name, by their
  * last commit. `complete`: whether that's all of them; past it, searchBranches finds the rest.
@@ -181,7 +148,12 @@ export async function readBranches(
 ): Promise<{ defaultBranch: string | null; branches: Branch[]; complete: boolean }> {
   // GitHub can keep its activity from a token that reads the branches, as one without access to it: they're still
   // listed, by their last commit.
-  const [named, pushed] = await Promise.all([readNamed(gh, repo, null), readPushes(gh, repo).catch(() => [])])
+  const [named, pushes] = await Promise.all([readNamed(gh, repo, null), readPushes(gh, repo).catch(() => [])])
+  const pushed: Branch[] = pushes.map(({ branch, last, by }) => ({
+    name: branch,
+    at: last,
+    author: { login: by?.login ?? null, name: by?.login ?? '', avatarUrl: by?.avatarUrl ?? '' },
+  }))
   const listed = new Set(named.branches.map((branch) => branch.name))
   const complete = named.total <= named.branches.length
   // With every branch listed, one pushed to and not listed was deleted since.

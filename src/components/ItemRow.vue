@@ -15,17 +15,17 @@ import { useArming } from '@/components/armed'
 import CheckRuns from '@/components/CheckRuns.vue'
 import { stepOf } from '@/components/keys'
 import LabelTag from '@/components/LabelTag.vue'
-import { CHECK_LOOKS, ISSUE_LOOKS, PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
+import { BRANCH_LOOK, CHECK_LOOKS, ISSUE_LOOKS, PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
 import { pullState, stateOf } from '@/lib/queries'
 import { formatList, formatNumber, fullDate, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { FRESH_MS, itemRef } from '@/stores/data'
+import { FRESH_MS, itemBranches, itemRef } from '@/stores/data'
 import { settings } from '@/stores/settings'
-import { showIssue, showPull } from '@/stores/view'
-import type { Item } from '@/types'
+import { showCompare, showIssue, showPull } from '@/stores/view'
+import type { ListItem } from '@/types'
 
-const props = defineProps<{ item: Item; repoName: string; archived?: boolean; fresh?: boolean; opened?: boolean }>()
+const props = defineProps<{ item: ListItem; repoName: string; archived?: boolean; fresh?: boolean; opened?: boolean }>()
 const emit = defineEmits<{ move: [by: 1 | -1] }>()
 const { t } = useI18n()
 const link = useTemplateRef<HTMLElement>('link')
@@ -41,8 +41,10 @@ function openChecks() {
 const compact = computed(() => settings.density === 'compact')
 const open = computed(() => props.item.state === 'open')
 
+const branch = computed(() => props.item.kind === 'branch')
 const state = computed(() => {
   const { item } = props
+  if (item.kind === 'branch') return { look: BRANCH_LOOK, text: t('item.branch') }
   if (item.kind === 'issue') {
     const value = stateOf(item)
     return { look: ISSUE_LOOKS[value], text: t(`item.issue.${value}`) }
@@ -78,10 +80,16 @@ const LABELS = 3
 const labels = computed(() => props.item.labels.slice(0, LABELS))
 const moreLabels = computed(() => props.item.labels.slice(LABELS).map((label) => label.name))
 
-// An issue opens in Zimam's issue panel, and a pull request on its own page, at its files. Clicked with a
-// key held or the middle button, either opens on GitHub in a new tab.
+// An issue opens in Zimam's issue panel, a pull request on its own page, at its files, and a branch compared with
+// its repository's default branch on the same kind of page. Clicked with a key held or the middle button, each opens
+// on GitHub in a new tab.
 function read(event: MouseEvent): boolean {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false
+  const branches = itemBranches(props.item)
+  if (branches) {
+    showCompare(branches)
+    return true
+  }
   const where = itemRef(props.item)
   if (!where) return false
   if (props.item.kind === 'pr') showPull(where, 'files')
@@ -141,7 +149,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-x-2 gap-y-1" :class="compact ? 'flex-nowrap' : 'flex-wrap'">
         <span v-if="compact" class="shrink-0 font-mono text-xs text-muted" dir="ltr"
-          >{{ repoName }}#{{ item.number }}</span
+          >{{ repoName }}<template v-if="item.number !== null">#{{ item.number }}</template></span
         >
         <!-- A compact title takes its direction from its own words. The hidden state text has a direction of its own, so it
              doesn't count, and neither would a title in <bdi>. -->
@@ -152,8 +160,8 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
           rel="noopener"
           data-row
           :aria-current="opened || undefined"
-          class="text-[15px] leading-6 font-medium text-highlighted transition-colors group-hover:text-primary focus-visible:outline-none"
-          :class="compact && 'truncate'"
+          class="leading-6 font-medium text-highlighted transition-colors group-hover:text-primary focus-visible:outline-none"
+          :class="[compact && 'truncate', branch ? 'font-mono text-[14px]' : 'text-[15px]']"
           :dir="compact ? 'auto' : undefined"
           @click="clickTitle"
           @keydown="onKey"
@@ -173,16 +181,20 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
 
       <div v-if="!compact" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-muted">
         <span class="font-mono text-xs text-toned" dir="ltr"
-          >{{ repoName }}<span class="text-muted">#{{ item.number }}</span></span
+          >{{ repoName }}<span v-if="item.number !== null" class="text-muted">#{{ item.number }}</span></span
         >
         <span v-if="archived">{{ t('item.archived') }}</span>
         <!-- Out of the Tab order, like the faces: the row's stops are its title and its checks. -->
-        <i18n-t v-if="settings.show.author && item.author" keypath="item.by" tag="span" scope="global">
+        <!-- A branch in the list is the reader's own, which needs no name. -->
+        <i18n-t v-if="settings.show.author && item.author && !branch" keypath="item.by" tag="span" scope="global">
           <template #login>
             <PersonLink :who="item.author" tabindex="-1" class="align-bottom" />
           </template>
         </i18n-t>
-        <component :is="tip" :text="t('item.opened', { time: fullDate(item.createdAt) })">
+        <component :is="tip" v-if="branch" :text="fullDate(item.updatedAt)">
+          <span>{{ t('item.pushed', { time: updated }) }}</span>
+        </component>
+        <component :is="tip" v-else :text="t('item.opened', { time: fullDate(item.createdAt) })">
           <span>{{ t('item.updated', { time: updated }) }}</span>
         </component>
         <span v-if="diff" class="font-mono text-xs tabular-nums" dir="ltr">

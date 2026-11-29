@@ -127,7 +127,8 @@
     "kind": {
       "title": "Type",
       "issue": "Issues",
-      "pr": "Pull requests"
+      "pr": "Pull requests",
+      "branch": "Branches"
     },
     "state": {
       "title": "State",
@@ -206,7 +207,7 @@
       "assignee": "Assigned to someone",
       "label": "Has any of these labels",
       "repo": "In a repository",
-      "is": "Also open, closed, merged, issue, pr and conflicting",
+      "is": "Also open, closed, merged, issue, pr, branch and conflicting",
       "no": "Unassigned, or no:label for those without a label",
       "me": "You, whoever the token belongs to",
       "minus": "A minus before any of these leaves its matches out",
@@ -243,7 +244,9 @@
     },
     "conflicting": "{state}, conflicts with its base branch",
     "moreLabels": "Also labeled {names}",
-    "diff": "Lines changed: {added} added, {removed} removed"
+    "diff": "Lines changed: {added} added, {removed} removed",
+    "branch": "Your branch, without a pull request",
+    "pushed": "pushed {time}"
   },
   "checks": {
     "title": "Checks",
@@ -340,7 +343,7 @@
       "close": "Close the issue",
       "parts": "Files, conversation, commits, checks; again to fold",
       "back": "Back to the list",
-      "pulls": "Next or previous pull request",
+      "pulls": "Next or previous pull request, or branch",
       "commits": "Previous or next commit",
       "allChanges": "Show all changes",
       "folders": "Fold every folder in the files tree, or unfold them all",
@@ -684,6 +687,8 @@
     "noBranches": "{repo} has no branches yet",
     "searching": "Looking through every branch…",
     "searchFailed": "Couldn't look through every branch.",
-    "pickBase": "Pick a base branch"
+    "pickBase": "Pick a base branch",
+    "previous": "Previous branch",
+    "next": "Next branch"
   }
 }
