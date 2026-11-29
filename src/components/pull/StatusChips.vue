@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Who has to act next, in a line: the review, the checks, and anything in the way of merging. Each opens its
-// part of the pull request.
+// Who has to act next, in a line: the review, the checks, and anything in the way of merging, of which two branches
+// compared have the checks. Each opens its part of the page.
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 
@@ -13,12 +13,10 @@ defineProps<{ small?: boolean }>()
 const { review, checks, merge } = useStanding()
 
 const chips = computed(() => {
-  if (!review.value || !merge.value) return []
-  const list: { key: string; icon: string; color: string; text: string; part: PullPart }[] = [
-    { key: 'review', ...review.value, part: 'conversation' },
-  ]
+  const list: { key: string; icon: string; color: string; text: string; part: PullPart }[] = []
+  if (review.value) list.push({ key: 'review', ...review.value, part: 'conversation' })
   if (checks.value) list.push({ key: 'checks', ...checks.value, part: 'checks' })
-  if (merge.value.short) list.push({ key: 'merge', ...merge.value, text: merge.value.short, part: 'conversation' })
+  if (merge.value?.short) list.push({ key: 'merge', ...merge.value, text: merge.value.short, part: 'conversation' })
   return list
 })
 </script>

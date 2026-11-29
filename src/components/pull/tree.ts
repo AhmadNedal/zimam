@@ -5,7 +5,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 
 import { allViewed, shownFiles, type PullFile } from '@/stores/pull'
-import { openPullKey } from '@/stores/view'
+import { openSubjectKey } from '@/stores/view'
 
 /** A folder: the folders and files right in it, and every file under it, however deep. */
 export interface Folder {
@@ -66,7 +66,7 @@ const viewedFolders = computed(() => {
 type Fold = 'folded' | 'opened' | 'self'
 const folds = reactive(new Map<string, Fold>())
 let wasViewed = new Set<string>()
-watch(openPullKey, () => {
+watch(openSubjectKey, () => {
   filter.value = ''
   folds.clear()
   wasViewed = new Set()

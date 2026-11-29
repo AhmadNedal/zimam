@@ -98,10 +98,13 @@ describe('reading a pull request', () => {
 
 const changedFile = (n: number) => ({ filename: `f${n}.ts`, status: 'added', additions: 1, deletions: 0, sha: `s${n}` })
 
-// A pull request changing `total` files, which GitHub lists up to 3,000 of, as a comparison does up to 300.
-function changing(total: number, listed = Math.min(total, 3000)) {
+// A pull request changing `total` files, which GitHub lists up to 3,000 of, as a comparison does up to 300. Two
+// branches compared alone have only the comparison's.
+function changing(total: number, listed = Math.min(total, 3000), compared = false) {
+  const asked: string[] = []
   const gh = {
     rest: async (path: string) => {
+      asked.push(path)
       if (path.includes('/compare/'))
         return {
           merge_base_commit: { sha: 'base' },
@@ -113,7 +116,9 @@ function changing(total: number, listed = Math.min(total, 3000)) {
     },
     request: async () => ({ data: { repository: { f0: null } }, errors: [] }),
   } as unknown as GitHub
-  return readChanges(gh, { ref: REF, baseOid: 'base', headOid: 'head', changedFiles: total })
+  const heads = { repo: REF.repo, baseOid: 'base', headOid: 'head' }
+  const pull = { number: REF.number, changedFiles: total }
+  return readChanges(gh, compared ? heads : { ...heads, pull }).then((read) => ({ ...read, asked }))
 }
 
 describe('reading what a pull request changed', () => {
@@ -128,5 +133,14 @@ describe('reading what a pull request changed', () => {
     expect((await changing(2990, 3000)).changes.capped).toBe(true)
     // A push between them took files out: the list is short, but not cut.
     expect((await changing(400, 350)).changes.capped).toBe(false)
+  })
+
+  it('reads two branches compared from the comparison alone, which lists their first 300 files', async () => {
+    const few = await changing(250, 250, true)
+    expect(few.changes.capped).toBe(false)
+    const many = await changing(412, 412, true)
+    expect(many.changes.files).toHaveLength(300)
+    expect(many.changes.capped).toBe(true)
+    expect(many.asked.filter((path) => !path.includes('/compare/'))).toEqual([])
   })
 })

@@ -19,6 +19,7 @@ import { defaultRepoFilters, isFiltered, REPO_SORTS, toggleStatus, type RepoRow 
 import { formatNumber } from '@/locale'
 import { displayRepo, gathered, repos } from '@/stores/data'
 import { arrangePinned, repoFilters, repoResult } from '@/stores/repos'
+import { pasteCompare } from '@/stores/view'
 
 const { t } = useI18n()
 const search = useTemplateRef<{ inputRef: HTMLInputElement | null }>('search')
@@ -119,6 +120,7 @@ const { gathering, failed } = gathered(() => repos.value.size)
           v-model="repoFilters.q"
           icon="i-octicon-search-16"
           :placeholder="t('repos.search')"
+          @paste="pasteCompare"
           class="order-last w-full lg:order-none lg:w-72"
           :ui="{ trailing: 'pe-1.5' }"
         >

@@ -20,6 +20,7 @@ import {
   filters,
   isDefault,
   lastView,
+  pasteCompare,
   resetFilters,
   result,
   updateView,
@@ -143,6 +144,7 @@ const historyShown = computed(() => {
         v-model="filters.q"
         icon="i-octicon-search-16"
         :placeholder="t('filters.search')"
+        @paste="pasteCompare"
         class="order-last w-full lg:@min-[36rem]:order-none lg:@min-[36rem]:w-56 lg:@min-[47rem]:w-72"
         :ui="{ trailing: 'pe-1.5' }"
       >

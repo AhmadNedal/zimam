@@ -1,18 +1,31 @@
 <script setup lang="ts">
-// A pull request on its own page, at GitHub's address on Zimam's host.
+// A pull request on its own page, at GitHub's address on Zimam's host, or two branches compared on the same kind of
+// page, before their pull request is opened.
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { kbds, useKeys, useMain } from '@/components/keys'
+import CompareView from '@/components/pull/CompareView.vue'
+import PullHeader from '@/components/pull/PullHeader.vue'
 import PullLayout from '@/components/pull/PullLayout.vue'
-import { pullUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
 import { syncNow } from '@/stores/data'
 import { problem, pull, refreshPull, reloadPull } from '@/stores/pull'
 import { openSettings } from '@/stores/ui'
-import { activeView, leavePull, movePull, neighbors, openPull, openPullKey, viewName } from '@/stores/view'
+import {
+  activeView,
+  leavePull,
+  movePull,
+  neighbors,
+  openCompare,
+  openedFrom,
+  openOnGitHub,
+  openPull,
+  openSubjectKey,
+  viewName,
+} from '@/stores/view'
 
 const { t } = useI18n()
 useKeys({
@@ -27,8 +40,12 @@ useKeys({
 // When the pull request can't be read, what says so is the page's main part, as the diff is otherwise.
 const page = useTemplateRef<HTMLElement>('page')
 useMain(page)
-const backLabel = computed(() => (activeView.value ? viewName(activeView.value) : t('filters.kind.pr')))
-const url = computed(() => pull.value?.url ?? (openPull.value ? pullUrl(openPull.value) : '#'))
+const backLabel = computed(() => {
+  if (openedFrom.value === 'repos') return t('nav.repos')
+  return activeView.value ? viewName(activeView.value) : t('filters.kind.pr')
+})
+const repo = computed(() => openPull.value?.repo ?? openCompare.value?.repo ?? '')
+const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
 </script>
 
 <template>
@@ -46,36 +63,36 @@ const url = computed(() => pull.value?.url ?? (openPull.value ? pullUrl(openPull
         />
       </UTooltip>
       <span class="mx-1 h-5 w-px bg-(--ui-border-accented)" />
-      <span v-if="openPull" class="min-w-0 truncate font-mono text-[13px] text-toned" dir="ltr">{{
-        openPull.repo
-      }}</span>
+      <span class="min-w-0 truncate font-mono text-[13px] text-toned" dir="ltr">{{ repo }}</span>
       <span class="flex-1" />
-      <span v-if="neighbors.at >= 0" class="font-mono text-[12px] text-muted tabular-nums max-sm:hidden">
-        {{ formatNumber(neighbors.at + 1) }} / {{ formatNumber(neighbors.of) }}
-      </span>
-      <UTooltip :text="t('pull.previous')" :kbds="kbds('pulls', 1)">
-        <UButton
-          icon="i-octicon-chevron-up-16"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          :aria-label="t('pull.previous')"
-          :aria-disabled="!neighbors.previous"
-          @click="movePull(neighbors.previous)"
-        />
-      </UTooltip>
-      <UTooltip :text="t('pull.next')" :kbds="kbds('pulls')">
-        <UButton
-          icon="i-octicon-chevron-down-16"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          :aria-label="t('pull.next')"
-          :aria-disabled="!neighbors.next"
-          @click="movePull(neighbors.next)"
-        />
-      </UTooltip>
-      <span class="mx-1 h-5 w-px bg-(--ui-border-accented)" />
+      <template v-if="openPull">
+        <span v-if="neighbors.at >= 0" class="font-mono text-[12px] text-muted tabular-nums max-sm:hidden">
+          {{ formatNumber(neighbors.at + 1) }} / {{ formatNumber(neighbors.of) }}
+        </span>
+        <UTooltip :text="t('pull.previous')" :kbds="kbds('pulls', 1)">
+          <UButton
+            icon="i-octicon-chevron-up-16"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :aria-label="t('pull.previous')"
+            :aria-disabled="!neighbors.previous"
+            @click="movePull(neighbors.previous)"
+          />
+        </UTooltip>
+        <UTooltip :text="t('pull.next')" :kbds="kbds('pulls')">
+          <UButton
+            icon="i-octicon-chevron-down-16"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :aria-label="t('pull.next')"
+            :aria-disabled="!neighbors.next"
+            @click="movePull(neighbors.next)"
+          />
+        </UTooltip>
+        <span class="mx-1 h-5 w-px bg-(--ui-border-accented)" />
+      </template>
       <UButton
         :to="url"
         target="_blank"
@@ -98,8 +115,9 @@ const url = computed(() => pull.value?.url ?? (openPull.value ? pullUrl(openPull
       </UTooltip>
     </header>
 
+    <CompareView v-if="openCompare" />
     <div
-      v-if="problem"
+      v-else-if="problem"
       ref="page"
       class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center focus:outline-none"
       tabindex="-1"
@@ -118,6 +136,8 @@ const url = computed(() => pull.value?.url ?? (openPull.value ? pullUrl(openPull
         />
       </div>
     </div>
-    <PullLayout v-else-if="openPullKey" :key="openPullKey" class="enter" />
+    <PullLayout v-else-if="openSubjectKey" :key="openSubjectKey" class="enter">
+      <template #header><PullHeader /></template>
+    </PullLayout>
   </div>
 </template>

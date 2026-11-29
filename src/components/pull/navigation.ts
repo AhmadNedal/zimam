@@ -5,7 +5,7 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { sheetOpen } from '@/components/pull/parts'
 import type { ReviewThread } from '@/lib/pull'
 import { fileMode, shownFiles, showThreadsFile } from '@/stores/pull'
-import { openPull } from '@/stores/view'
+import { openSubjectKey } from '@/stores/view'
 
 /** The diff's scroller, while the files view is on screen. */
 export const scroller = shallowRef<HTMLElement | null>(null)
@@ -63,7 +63,7 @@ export async function keepPlace(change: () => void) {
 
 /** A thread asked for, until the file it's on, once on screen, shows its line. */
 export const asked = shallowRef<ReviewThread | null>(null)
-watch(openPull, () => (asked.value = null))
+watch(openSubjectKey, () => (asked.value = null))
 
 /** Shows a thread's line in the diff. */
 export function showThread(thread: ReviewThread) {

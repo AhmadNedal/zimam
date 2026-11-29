@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { readCheckRuns } from '@/lib/checks'
+import { readCheckRuns, readCommitRuns } from '@/lib/checks'
 import type { GitHub, QueryError } from '@/lib/github'
 import type { Item } from '@/types'
 
@@ -102,5 +102,28 @@ describe('readCheckRuns', () => {
   it('counts the ones GitHub left out as more on GitHub', async () => {
     const { gh } = github(answer([run({}), null], [{ type: 'FORBIDDEN', message: 'One hidden' }]))
     expect(await readCheckRuns(gh, pr)).toMatchObject({ total: 2, runs: [{ name: 'test' }] })
+  })
+})
+
+// GitHub's answer about one commit, as a branch's last.
+const onCommit = (nodes: Context[], errors: QueryError[] = []) => ({
+  data: { repository: { object: { statusCheckRollup: { contexts: { totalCount: nodes.length, nodes } } } } },
+  errors,
+})
+
+describe('readCommitRuns', () => {
+  it('reads the checks on a commit of a repository, sorted as a pull request’s', async () => {
+    const { gh, request } = github(onCommit([run({}), run({ name: 'lint', conclusion: 'FAILURE' })]) as never)
+    const found = await readCommitRuns(gh, 'acme/web', 'abc123')
+    expect(request.mock.calls[0][1]).toEqual({ owner: 'acme', name: 'web', oid: 'abc123' })
+    expect(found.runs.map((each) => [each.name, each.state])).toEqual([
+      ['lint', 'failure'],
+      ['test', 'success'],
+    ])
+  })
+
+  it('fails rather than say there are none when GitHub leaves them all out', async () => {
+    const { gh } = github(onCommit([null], [{ message: 'Resource not accessible' }]) as never)
+    await expect(readCommitRuns(gh, 'acme/web', 'abc123')).rejects.toThrow('Resource not accessible')
   })
 })

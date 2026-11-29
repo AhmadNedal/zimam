@@ -1,5 +1,5 @@
-// Where the open pull request stands on review, on its checks and on merging, in words and looks. The
-// header's pills, the side bar and the conversation say it the same way.
+// Where the open pull request stands on review, on its checks and on merging, in words and looks: two branches
+// compared have checks alone. The header's pills, the side bar and the conversation say it the same way.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -8,7 +8,7 @@ import { MERGE_LOOKS } from '@/components/pull/looks'
 import { mergeStanding, reviewStanding } from '@/lib/pull'
 import { formatNumber, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { pull } from '@/stores/pull'
+import { pull, subject } from '@/stores/pull'
 
 export function useStanding() {
   const { t } = useI18n()
@@ -28,7 +28,7 @@ export function useStanding() {
   })
 
   const checks = computed(() => {
-    const state = pull.value?.checks
+    const state = subject.value?.checks
     return state ? { ...CHECK_LOOKS[state], text: t(`filters.checks.${state}`) } : null
   })
 

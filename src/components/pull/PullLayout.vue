@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// The diff with the pull request's parts beside it, like an editor's side bar. A strip of icons picks what the
-// one side column shows: the files, the conversation, the commits or the checks. The diff never moves, and picking the
-// open part again folds the column away. On a phone, the strip is a bar at the bottom and the column a sheet.
+// The diff with the pull request's parts beside it, like an editor's side bar, under the header the page gives. A strip
+// of icons picks what the one side column shows: the files, the conversation, the commits or the checks. The diff
+// never moves, and picking the open part again folds the column away. On a phone, the strip is a bar at the bottom and
+// the column a sheet.
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDrawer from '@nuxt/ui/components/Drawer.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -16,9 +17,7 @@ import FilesView from '@/components/pull/FilesView.vue'
 import PartColumn from '@/components/pull/PartColumn.vue'
 import PartMark from '@/components/pull/PartMark.vue'
 import { fileFilter, parts, pickPart, sheetOpen, showPart } from '@/components/pull/parts'
-import PullHeader from '@/components/pull/PullHeader.vue'
 import { foldAll } from '@/components/pull/tree'
-import { PULL_PARTS } from '@/lib/refs'
 import { formatNumber, sides } from '@/locale'
 import { showAllChanges, stepCommits } from '@/stores/pull'
 import { large } from '@/stores/ui'
@@ -26,7 +25,11 @@ import { pullPart } from '@/stores/view'
 
 const { t } = useI18n()
 useKeys({
-  parts: (_, index) => pickPart(PULL_PARTS[index]),
+  parts: (_, index) => {
+    const part = parts.value[index]
+    if (!part) return false
+    pickPart(part.part)
+  },
   commits: [() => stepCommits(-1), () => stepCommits(1)],
   allChanges: showAllChanges,
   folders: [() => foldFolders(true), () => foldFolders(false)],
@@ -54,7 +57,7 @@ watchPostEffect(() => {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <PullHeader />
+    <slot name="header" />
     <div class="flex min-h-0 flex-1">
       <nav
         v-if="large"

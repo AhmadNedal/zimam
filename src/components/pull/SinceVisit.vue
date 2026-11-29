@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 
 import { formatList, formatNumber, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { firstFreshCommit, freshCounts, markTime, pull, showCommits } from '@/stores/pull'
+import { firstFreshCommit, freshCounts, markTime, showCommits, subject } from '@/stores/pull'
 
 const emit = defineEmits<{ first: [] }>()
 const { t } = useI18n()
@@ -26,7 +26,7 @@ const when = computed(() => (markTime.value !== null ? relativeTime(markTime.val
 
 <template>
   <div
-    v-if="pull"
+    v-if="subject"
     class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-default bg-muted px-4 py-3 text-[13px] sm:px-6"
   >
     <template v-if="markTime !== null">
@@ -44,7 +44,7 @@ const when = computed(() => (markTime.value !== null ? relativeTime(markTime.val
         variant="outline"
         icon="i-octicon-git-commit-16"
         :label="t('pull.since.newCommits')"
-        @click="showCommits(firstFreshCommit, pull.commits.length - 1)"
+        @click="showCommits(firstFreshCommit, subject.commits.length - 1)"
       />
       <UButton
         v-if="freshCounts?.files"

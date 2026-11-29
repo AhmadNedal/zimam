@@ -9,9 +9,8 @@ import { useI18n } from 'vue-i18n'
 import LineCounts from '@/components/LineCounts.vue'
 import PersonLink from '@/components/PersonLink.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
-import { commitUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
-import { filesCapped, filesState, pull, scope, showAllChanges, shownTotals } from '@/stores/pull'
+import { commitLink, filesCapped, filesState, scope, showAllChanges, shownTotals, subject } from '@/stores/pull'
 
 const { t } = useI18n()
 
@@ -19,7 +18,7 @@ const shown = computed(() => scope.value?.commits ?? [])
 const single = computed(() => (shown.value.length === 1 ? shown.value[0] : null))
 const place = computed(() => {
   const at = scope.value
-  const of = formatNumber(pull.value?.commits.length ?? 0)
+  const of = formatNumber(subject.value?.commits.length ?? 0)
   if (!at) return ''
   return at.from === at.to
     ? t('pull.scope.position', { n: formatNumber(at.from + 1), of })
@@ -38,7 +37,7 @@ const long = computed(() => {
 </script>
 
 <template>
-  <div v-if="scope && pull" class="border-b border-default bg-muted px-4 py-3 text-[13px] sm:px-6">
+  <div v-if="scope && subject" class="border-b border-default bg-muted px-4 py-3 text-[13px] sm:px-6">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
       <span class="inline-flex items-center gap-1.5 font-medium text-toned">
         <UIcon name="i-octicon-git-commit-16" class="size-4" />{{ place }}
@@ -80,7 +79,7 @@ const long = computed(() => {
         <TimeAgo v-slot="{ ago }" :at="single.at">{{ t('pull.scope.committed', { when: ago }) }}</TimeAgo>
         <span aria-hidden="true">·</span>
         <a
-          :href="pull && commitUrl(pull.ref, single.oid)"
+          :href="commitLink(single.oid)"
           target="_blank"
           rel="noopener"
           class="inline-flex items-center gap-1 rounded-sm font-mono focus-ring transition-colors hover:text-highlighted hover:underline"

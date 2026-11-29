@@ -68,11 +68,123 @@ export function pullPath({ ref, part, run }: PullAddress): string {
   return `${BASE}/${ref.repo}/pull/${ref.number}${part === 'conversation' ? '' : `/${part}`}${named}`
 }
 
+// --- Two branches compared, before there's a pull request: GitHub's compare page, on Zimam's host ---
+
+/**
+ * What a compare page's address names: a repository, the branch the changes would merge into, and the branch with
+ * them. The base is the repository's default branch until named, and a page without a head asks for one. A head in a
+ * fork is `owner:branch`.
+ */
+export interface CompareAddress {
+  repo: string
+  base: string | null
+  head: string | null
+}
+
+/** Two branches compared: the changes on `head` since it left `base`, as a pull request from one into the other has. */
+export interface CompareRef {
+  repo: string
+  base: string
+  head: string
+}
+
+const COMPARE_PATH = new RegExp(`^/(${REPO})/compare(?:/(.+?))?/?$`)
+
+// A branch's name in an address: only what an address can't hold is escaped, so a name reads as GitHub writes it.
+const encodeBranch = (name: string) =>
+  encodeURIComponent(name).replace(/%(2F|3A|40)/g, (code) => decodeURIComponent(code))
+
+/**
+ * The compare page a path names, without the app's base, or null. GitHub's `base...head` compares from where the two
+ * met, as a pull request does. Its `base..head`, which compares the two as they are, is no page here. A head named
+ * with the repository's own owner is its own branch, and is named alone, as every other way to it names it.
+ */
+function parseCompare(path: string): CompareAddress | null {
+  const match = COMPARE_PATH.exec(path)
+  if (!match) return null
+  const repo = match[1]
+  if (!match[2]) return { repo, base: null, head: null }
+  let named: string
+  try {
+    named = decodeURIComponent(match[2])
+  } catch {
+    return null
+  }
+  // Git keeps `..` out of a branch's name, so the first `...` parts the two.
+  const at = named.indexOf('...')
+  const [base, head] = at < 0 ? [null, named] : [named.slice(0, at), named.slice(at + 3)]
+  if (head.includes('..') || base === '' || !head) return null
+  return { repo, base, head: ownHead(repo, head) ? splitHead(repo, head).branch : head }
+}
+
+/** The compare page a path names, or null. */
+export const parseComparePath = (path: string) => parseCompare(path.slice(BASE.length))
+
+/** A compare page's path on its host, as GitHub writes it: without a head, the page that asks for one. */
+function compareRoute({ repo, base, head }: CompareAddress): string {
+  const named = head ? `/${base ? `${encodeBranch(base)}...` : ''}${encodeBranch(head)}` : ''
+  return `/${repo}/compare${named}`
+}
+
+/** A compare page's path on Zimam's host. */
+export const comparePath = (address: CompareAddress) => `${BASE}${compareRoute(address)}`
+
+/** The compare page a link names, GitHub's or Zimam's own, as one pasted would be. */
+export function parseCompareLink(text: string): CompareAddress | null {
+  let url: URL
+  try {
+    url = new URL(text.trim())
+  } catch {
+    return null
+  }
+  if (url.host === 'github.com' || url.host === 'www.github.com') return parseCompare(url.pathname)
+  return url.origin === location.origin ? parseComparePath(url.pathname) : null
+}
+
+/** Whether an address names both branches. */
+export const isComplete = (address: CompareAddress | null): address is CompareRef => !!address?.base && !!address.head
+
+/** Whether what a page of its own shows is a pull request, not two branches compared. */
+export const isPullRef = (ref: IssueRef | CompareRef): ref is IssueRef => 'number' in ref
+
+/** A head as GitHub names it: a fork's is `owner:branch`, and one without an owner is the repository's own. */
+export const joinHead = (owner: string | null, branch: string) => (owner ? `${owner}:${branch}` : branch)
+
+/** A head's owner and branch, as joinHead put them together. */
+export function splitHead(repo: string, head: string): { owner: string; branch: string } {
+  const at = head.indexOf(':')
+  return at < 0 ? { owner: repo.split('/')[0], branch: head } : { owner: head.slice(0, at), branch: head.slice(at + 1) }
+}
+
+/** Whether a head is a branch of the repository's own, even named with its owner. */
+const ownHead = (repo: string, head: string) =>
+  splitHead(repo, head).owner.toLowerCase() === repo.split('/')[0].toLowerCase()
+
+/** Whether a head is a fork's branch, `owner:branch`, which can't be a base. */
+export const isForkHead = (head: string) => head.includes(':')
+
+/**
+ * What tells a comparison apart. GitHub doesn't mind the case of a repository's or an owner's name, but git does a
+ * branch's.
+ */
+export function compareKey({ repo, base, head }: CompareRef): string {
+  const { owner, branch } = splitHead(repo, head)
+  return `${repo.toLowerCase()}/compare/${base}...${isForkHead(head) ? `${owner.toLowerCase()}:${branch}` : branch}`
+}
+
+/** What tells a pull request or two branches compared from the others, as the reader's record keeps them. */
+export const subjectKey = (ref: IssueRef | CompareRef) => (isPullRef(ref) ? refKey(ref) : compareKey(ref))
+
 // --- GitHub's own pages ---
 export const issueUrl = (ref: IssueRef) => `https://github.com/${ref.repo}/issues/${ref.number}`
 export const pullUrl = (ref: IssueRef) => `https://github.com/${ref.repo}/pull/${ref.number}`
 /** A commit as its pull request shows it. */
 export const commitUrl = (ref: IssueRef, oid: string) => `${pullUrl(ref)}/commits/${oid}`
+/** A commit on its own, as two branches compared list it. */
+export const repoCommitUrl = (repo: string, oid: string) => `https://github.com/${repo}/commit/${oid}`
+export const compareUrl = (address: CompareAddress) => `https://github.com${compareRoute(address)}`
+/** GitHub's form that opens a pull request from the head into the base. */
+export const newPullUrl = (ref: CompareRef) => `${compareUrl(ref)}?expand=1`
 /** A file as it is at a commit. Each part of its path is encoded, so a name like `a#b.ts` stays a name. */
 export const blobUrl = (repo: string, oid: string, path: string) =>
   `https://github.com/${repo}/blob/${oid}/${path.split('/').map(encodeURIComponent).join('/')}`

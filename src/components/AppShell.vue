@@ -20,11 +20,11 @@ import { sides } from '@/locale'
 import { syncNow } from '@/stores/data'
 import { activeWorkspace } from '@/stores/settings'
 import { openKeys, openSettings, ui } from '@/stores/ui'
-import { openView, page } from '@/stores/view'
+import { isOwnPage, openView, page } from '@/stores/view'
 
 const { t } = useI18n()
 
-// The pull request page is code of its own, loaded the first time one opens.
+// The pull request page, which compares branches too, is code of its own, loaded the first time one opens.
 const PullPage = defineAsyncComponent({
   loader: () => import('@/components/pull/PullPage.vue'),
   loadingComponent: PullLoading,
@@ -56,7 +56,7 @@ useKeys(
   </button>
   <KeysHelp />
   <SettingsPanel />
-  <PullPage v-if="page === 'pull'" />
+  <PullPage v-if="isOwnPage(page)" />
   <div v-else class="enter flex h-dvh">
     <aside class="hidden w-66 shrink-0 border-e border-default bg-muted lg:flex">
       <SideBar />

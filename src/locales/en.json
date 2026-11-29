@@ -346,7 +346,8 @@
       "folders": "Fold every folder in the files tree, or unfold them all",
       "changes": "Next or previous change",
       "files": "Next or previous file",
-      "viewed": "Mark the file viewed, or the file or folder focused in the files tree"
+      "viewed": "Mark the file viewed, or the file or folder focused in the files tree",
+      "compareParts": "Files, commits, checks; again to fold"
     }
   },
   "sync": {
@@ -646,5 +647,43 @@
     "showDetails": "Show the details",
     "readFailed": "GitHub couldn't give this file's text.",
     "changesLabel": "Changed files"
+  },
+  "compare": {
+    "title": "Compare branches",
+    "label": "Compare branches of {name}",
+    "base": "base:",
+    "head": "compare:",
+    "baseNamed": "Base branch: {name}",
+    "headNamed": "Branch compared: {name}",
+    "pickHead": "Pick a branch to compare",
+    "choose": "pick a branch",
+    "findBranch": "Find a branch",
+    "loadingBranches": "Reading the branches…",
+    "branchesFailed": "Couldn't read the branches.",
+    "noBranch": "No branch by that name.",
+    "default": "default",
+    "defaultBranch": "the default branch",
+    "swap": "Swap the branches",
+    "swapBack": "Compare the other way",
+    "chooseHelp": "Pick a branch to see what it changed since it left {base}, as its pull request would show it.",
+    "recent": "Pushed lately",
+    "noOthers": "There's no other branch to compare.",
+    "missing": "There's no branch {name} in {repo}",
+    "missingHelp": "It may have been deleted or renamed. Pick another.",
+    "failed": "Couldn't compare these branches.",
+    "same": "{head} and {base} are at the same commit",
+    "sameHelp": "There's nothing to compare. Pick another branch.",
+    "behindAll": "{base} already has everything on {head}",
+    "behindHelp": "{head} isn't behind {base} | {head} is 1 commit behind {base}, with none of its own. | {head} is {n} commits behind {base}, with none of its own.",
+    "ahead": "No commits ahead of {base} | 1 commit ahead of {base} | {n} commits ahead of {base}",
+    "behind": "none behind | 1 behind | {n} behind",
+    "openPull": "Open pull request",
+    "reviewPull": "Review #{n}",
+    "noPull": "No pull request yet",
+    "capped": "GitHub lists only the first 300 files of a comparison.",
+    "noBranches": "{repo} has no branches yet",
+    "searching": "Looking through every branch…",
+    "searchFailed": "Couldn't look through every branch.",
+    "pickBase": "Pick a base branch"
   }
 }

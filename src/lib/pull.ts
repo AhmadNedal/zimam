@@ -1,17 +1,15 @@
 // A pull request, read whole for its own page: its conversation, reviews and threads, commits and changed files.
 import type { Checks, Label, Merge, Person, PullState, Review, ReviewStanding } from '@/types'
 
-import type { PullHeads } from './changes'
+import { COMMIT, LISTED_COMMIT, toCommit, type Commit } from './commits'
 import type { GitHub } from './github'
 import type { Who } from './people'
 import { AUTHOR_FIELDS, DESCRIPTION_FIELDS, POST_FIELDS, toAuthor, toPost, type Author, type Post } from './posts'
 import { ASSIGNEES, LABELS, pullState, toChecks, toMerge, toReview, toState } from './queries'
-import type { IssueRef } from './refs'
+import { joinHead, type IssueRef } from './refs'
 
 const AUTHOR = `author { ${AUTHOR_FIELDS} }`
 const REVIEWER = `requestedReviewer { kind: __typename ... on User { login avatarUrl(size: 64) } ... on Team { name slug organization { login } avatarUrl(size: 64) } ... on Bot { login avatarUrl(size: 64) } ... on Mannequin { login avatarUrl(size: 64) } }`
-const COMMIT =
-  'oid abbreviatedOid messageHeadline committedDate author { name avatarUrl(size: 64) user { login } } statusCheckRollup { state }'
 
 /** How an event in the conversation became an entry, with who did it and when. */
 type Base = { id: string; at: string; actor: Author | null }
@@ -117,7 +115,7 @@ const PULL = `
         ${ASSIGNEES}
         reviewRequests(first: 20) { nodes { ${REVIEWER} } }
         latestOpinionatedReviews(first: 20) { nodes { state submittedAt ${AUTHOR} } }
-        commits(first: 100) { totalCount nodes { commit { ${COMMIT} messageBody parents(first: 1) { nodes { oid } } } } }
+        commits(first: 100) { totalCount nodes { commit { ${LISTED_COMMIT} } } }
         lastCommit: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         ${page('files', false)}
         ${page('timelineItems', false)}
@@ -137,19 +135,6 @@ async function restOf(gh: GitHub, id: string, list: List, first: Raw): Promise<{
     at = next.pageInfo
   }
   return { nodes: nodes.filter(Boolean), all: !at.hasNextPage }
-}
-
-export interface Commit {
-  oid: string
-  short: string
-  headline: string
-  /** The message after its first line. Read for the pull request's own list of commits, not its timeline's. */
-  body: string
-  /** The commit it follows: its first parent, as a diff of the commit alone starts from. */
-  parent: string | null
-  at: string
-  author: { name: string; login: string | null; avatarUrl: string }
-  checks: Checks | null
 }
 
 export type Verdict = 'approved' | 'changes' | 'commented' | 'dismissed' | 'pending'
@@ -185,6 +170,13 @@ export type Entry =
   | { kind: 'renamed'; id: string; at: string; actor: Author | null; from: string; to: string }
   | { kind: 'rebased'; id: string; at: string; actor: Author | null; from: string; to: string }
   | { kind: 'merged'; id: string; at: string; actor: Author | null; into: string; commit: string | null }
+
+/** Where a pull request starts and ends, and how many files GitHub counts in it: its first answer says. */
+export type PullHeads = Pick<Pull, 'ref' | 'baseOid' | 'headOid' | 'changedFiles'>
+
+/** The branch a pull request merges, as GitHub names it: a fork's is `owner:branch`. */
+export const headLabel = (pull: Pick<Pull, 'cross' | 'headOwner' | 'head'>) =>
+  joinHead(pull.cross ? pull.headOwner : null, pull.head)
 
 /** Whether an entry is someone's post, a comment or a review, and not an event. */
 export const isPost = (entry: Entry): entry is Extract<Entry, { kind: 'comment' | 'review' }> =>
@@ -268,31 +260,6 @@ const VERDICTS: Record<string, Verdict> = {
   COMMENTED: 'commented',
   DISMISSED: 'dismissed',
   PENDING: 'pending',
-}
-
-// GitHub cuts a long first line short with `…`, and starts the rest of the message with the rest of it after a `…`.
-function splitMessage(headline: string, body: string): { headline: string; body: string } {
-  if (!headline.endsWith('…') || !body.startsWith('…')) return { headline, body }
-  const [rest, ...more] = body.slice(1).split('\n')
-  return { headline: headline.slice(0, -1) + rest, body: more.join('\n').trim() }
-}
-
-function toCommit(raw: Raw): Commit {
-  const message = splitMessage(raw.messageHeadline, raw.messageBody?.trim() ?? '')
-  return {
-    oid: raw.oid,
-    short: raw.abbreviatedOid,
-    headline: message.headline,
-    body: message.body,
-    parent: raw.parents?.nodes[0]?.oid ?? null,
-    at: raw.committedDate,
-    author: {
-      name: raw.author?.name ?? '',
-      login: raw.author?.user?.login ?? null,
-      avatarUrl: raw.author?.avatarUrl ?? '',
-    },
-    checks: toChecks(raw.statusCheckRollup?.state),
-  }
 }
 
 function toThread(raw: Raw): ReviewThread {
