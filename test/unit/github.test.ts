@@ -154,6 +154,21 @@ describe('restKept', () => {
       '/repos/acme/web/activity',
     ])
   })
+  it('asks no page after once told to stop, and keeps nothing of that read', async () => {
+    const stop = new AbortController()
+    const fetch = answering(
+      () => {
+        stop.abort(new Error('stopped'))
+        return json([1], 200, { etag: '"a"', ...next('p2') })
+      },
+      () => json([0], 200, { etag: '"b"' }),
+    )
+    const gh = createGitHub('t')
+    await expect(gh.restKept('/repos/acme/web/activity', Infinity, stop.signal)).rejects.toThrow('stopped')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await gh.restKept('/repos/acme/web/activity')).toEqual([0])
+    expect(fetch.mock.calls[1][1]?.headers).not.toHaveProperty('If-None-Match')
+  })
 })
 
 describe('probe', () => {

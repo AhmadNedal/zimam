@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { readOwnBranches } from '@/lib/branches'
-import { GitHubError, type GitHub, type QueryError } from '@/lib/github'
+import { createGitHub, GitHubError, type GitHub, type QueryError } from '@/lib/github'
 import type { Repo } from '@/types'
 
 const NOW = Date.parse('2026-11-29T12:00:00Z')
@@ -63,6 +63,8 @@ function gitHub(activity: Record<string, unknown[] | Error>, standing: Record<st
   } as unknown as GitHub
   return { gh, asked }
 }
+
+afterEach(() => void vi.unstubAllGlobals())
 
 const read = (gh: GitHub, repos = [repo('acme/web')], opened = new Set<string>()) =>
   readOwnBranches(gh, 'ali', repos, NOW, opened)
@@ -179,6 +181,27 @@ describe("the reader's own branches", () => {
     expect(asked.rest.map((path) => path.split('?')[0])).toEqual(
       names.slice(0, 4).map((name) => `/repos/${name}/activity`),
     )
+  })
+
+  it('ask no next page of a repository still being read once GitHub asks to wait', async () => {
+    let answerB!: (response: Response) => void
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
+      if ((url as string).includes('/repos/acme/a/'))
+        return new Response('', { status: 429, headers: { 'retry-after': '300' } })
+      if ((url as string).includes('/repos/acme/b/')) return new Promise<Response>((resolve) => (answerB = resolve))
+      return new Response('[]', { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    await expect(read(createGitHub('t'), [repo('acme/a'), repo('acme/b')])).rejects.toMatchObject({ kind: 'rate' })
+    const pushed = [change('feat', 'push', '2026-11-29T09:00:00Z')]
+    answerB(
+      new Response(JSON.stringify(pushed), {
+        status: 200,
+        headers: { link: '<https://api.github.com/repositories/2/activity?after=x>; rel="next"' },
+      }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('ask only repositories pushed to in the last month, not archived, and do without one that refuses', async () => {

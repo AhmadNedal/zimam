@@ -56,8 +56,9 @@ export interface GitHub {
    * Reads a REST list as `rest` does, and the next pages GitHub links it to, up to `pages` in all, asking whether it
    * changed since this client last read it: an unchanged one comes from that read, and GitHub doesn't count it against
    * any limit. Only the first page is asked so, as of a list whose news comes first: unchanged, so are the pages after.
+   * Once `stop` is aborted, no page after is asked, and the read fails for its reason.
    */
-  restKept<T>(path: string, pages?: number): Promise<T[]>
+  restKept<T>(path: string, pages?: number, stop?: AbortSignal): Promise<T[]>
   /** The token's classic OAuth scopes, or null for fine-grained tokens, which report none. */
   scopes(): string[] | null
   /** The hourly allowance as of the last answer, or null before the first and once that hour is over. */
@@ -192,7 +193,7 @@ export function createGitHub(token: string): GitHub {
     })
   }
 
-  function restKept<T>(path: string, pages = 1): Promise<T[]> {
+  function restKept<T>(path: string, pages = 1, stop?: AbortSignal): Promise<T[]> {
     return slot(async () => {
       const last = kept.get(path)
       const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
@@ -204,6 +205,7 @@ export function createGitHub(token: string): GitHub {
       const list = [...(first.body as T[])]
       let next = nextPage(first.response)
       for (let read = 1; next && read < pages; read++) {
+        stop?.throwIfAborted()
         const page = await ask(next, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' })
         list.push(...(page.body as T[]))
         next = nextPage(page.response)

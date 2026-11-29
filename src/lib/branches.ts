@@ -111,21 +111,22 @@ const AT_ONCE = 4
 
 /**
  * The branches `login` pushed to in each repository, a few repositories at a time. Once one fails, as when GitHub asks
- * to wait, no more are asked; a repository that refuses has none.
+ * to wait, nothing more is asked: no other repository, nor the next page of one still being read. A repository that
+ * refuses has none.
  */
 async function readAllPushes(gh: GitHub, login: string, repos: Repo[]): Promise<Own[]> {
   const found: Own[][] = []
+  const stop = new AbortController()
   let next = 0
-  let failed = false
   async function reader() {
-    while (!failed && next < repos.length) {
+    while (!stop.signal.aborted && next < repos.length) {
       const at = next++
       const repo = repos[at]
       try {
-        found[at] = (await readPushes(gh, repo.fullName, login)).map((each) => ({ ...each, repo }))
+        found[at] = (await readPushes(gh, repo.fullName, login, stop.signal)).map((each) => ({ ...each, repo }))
       } catch (error) {
         if (!refused(error)) {
-          failed = true
+          stop.abort(error)
           throw error
         }
         found[at] = []
