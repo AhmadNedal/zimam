@@ -114,10 +114,11 @@ describe("the reader's own branches", () => {
     await expect(read(failing.gh)).rejects.toThrow('Something went wrong')
   })
 
-  it('leave out the merge queue’s branches, and one deleted since its last push', async () => {
+  it('leave out the merge queue’s branches, one deleted since its last push, and one the reader only merged into', async () => {
     const { gh, asked } = gitHub(
       {
         'acme/web': [
+          change('staging', 'pr_merge', '2026-11-29T08:45:00Z'),
           change('gh-readonly-queue/main/pr-12-abc', 'push', '2026-11-29T08:30:00Z'),
           change('done', 'branch_deletion', '2026-11-29T08:00:00Z'),
           change('done', 'push', '2026-11-28T08:00:00Z'),

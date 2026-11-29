@@ -24,12 +24,14 @@ export interface Pushed {
 }
 
 const HEADS = 'refs/heads/'
+// A pull request someone merges into a branch is its author's work landing there: not a push of the one who merged it.
+const MERGES = new Set<Activity['activity_type']>(['pr_merge', 'merge_queue_merge'])
 // GitHub's merge queue pushes branches of its own, as `gh-readonly-queue/main/pr-12-…`.
 const QUEUE = 'gh-readonly-queue/'
 
 /**
- * The branches pushed to in a repository in the last month, the latest first, or only `actor`'s pushes: a branch deleted
- * since, and the merge queue's, left out. The record gives its latest 100 changes, as far back as this reads. A REST
+ * The branches pushed to in a repository in the last month, the latest first, or only `actor`'s pushes, but merges: a
+ * branch deleted since, and the merge queue's, left out. The record gives its latest 100 changes, as far back as this reads. A REST
  * request, free when nothing changed since this client last asked.
  */
 export async function readPushes(gh: GitHub, repo: string, actor?: string): Promise<Pushed[]> {
@@ -40,7 +42,7 @@ export async function readPushes(gh: GitHub, repo: string, actor?: string): Prom
   for (const change of activity) {
     if (!change.ref.startsWith(HEADS)) continue
     const branch = change.ref.slice(HEADS.length)
-    if (branch.startsWith(QUEUE)) continue
+    if (branch.startsWith(QUEUE) || (actor && MERGES.has(change.activity_type))) continue
     const deleted = change.activity_type === 'branch_deletion'
     const known = found.get(branch)
     if (!known) {

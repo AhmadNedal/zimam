@@ -207,7 +207,7 @@
       "assignee": "مكلَّف به شخص بعينه",
       "label": "عليه أحد هذه الوسوم",
       "repo": "في مستودع بعينه",
-      "is": "ويقبل أيضًا: open، closed، merged، issue، pr، conflicting",
+      "is": "ويقبل أيضًا: open، closed، merged، issue، pr، branch، conflicting",
       "no": "بلا مكلَّف، أو no:label لما لا وسم عليه",
       "me": "أنت، صاحب الرمز",
       "minus": "علامة الطرح قبل أيٍّ منها تستبعد ما يطابقه",

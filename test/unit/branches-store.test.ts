@@ -87,6 +87,17 @@ describe("the reader's branches in the list", () => {
     expect(titles()).toEqual(['fix'])
   })
 
+  it('aren’t another workspace’s, read before it opened', async () => {
+    signedIn('ali')
+    await flushPromises()
+    const before = reads.at(-1)!
+    backgroundClient.value = {} as GitHub
+    await flushPromises()
+    before.answer([branch('feat')])
+    await flushPromises()
+    expect(titles()).toEqual([])
+  })
+
   it('go with the workspace they were read for', async () => {
     signedIn('ali')
     await flushPromises()

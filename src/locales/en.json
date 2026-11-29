@@ -207,7 +207,7 @@
       "assignee": "Assigned to someone",
       "label": "Has any of these labels",
       "repo": "In a repository",
-      "is": "Also open, closed, merged, issue, pr and conflicting",
+      "is": "Also open, closed, merged, issue, pr, branch and conflicting",
       "no": "Unassigned, or no:label for those without a label",
       "me": "You, whoever the token belongs to",
       "minus": "A minus before any of these leaves its matches out",
