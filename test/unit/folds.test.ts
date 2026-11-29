@@ -22,7 +22,6 @@ const { canFoldDiffs, foldDiff, foldDiffs, isDiffFolded } = await import('@/comp
 
 const file = (path: string) => ({ path }) as PullFile
 const [a, b, c] = ['a.ts', 'b.ts', 'c.ts'].map(file)
-shown.value = [a, b, c]
 const folds = () => shown.value.map(isDiffFolded)
 
 async function mark(...paths: string[]) {
@@ -33,6 +32,7 @@ async function mark(...paths: string[]) {
 
 beforeEach(async () => {
   pull.value++
+  shown.value = [a, b, c]
   scope.value = null
   mode.value = 'all'
   await mark()
@@ -50,6 +50,17 @@ describe('the diffs’ folds', () => {
     await mark('b.ts')
     await mark('a.ts')
     expect(folds()).toEqual([true, false, true])
+  })
+
+  it('forgets the folds by hand of a file hidden, as its viewed mark could change unseen', async () => {
+    await mark('c.ts')
+    foldDiffs(true)
+    // Generated files hidden, `c` changes in a push; once they show again, it opens as it's no longer viewed.
+    shown.value = [a, b]
+    await mark()
+    shown.value = [a, b, c]
+    await nextTick()
+    expect(folds()).toEqual([true, true, false])
   })
 
   it('folds every file’s diff at once and opens every one, viewed ones too, and says what that can change', () => {

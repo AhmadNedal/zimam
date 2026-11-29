@@ -1,7 +1,8 @@
 // Which files' diffs are folded. A diff folds once its file is viewed, and opens again once it isn't. Folded or opened
-// by hand, or with all the others at once, it stays so until its file's viewed mark changes. Other commits show other
-// diffs, with viewed marks of their own, so they start afresh, as does another pull request. Kept here rather than in
-// each file's diff, so it holds for the diffs not mounted too.
+// by hand, or with all the others at once, it stays so until its file's viewed mark changes, or the file is hidden, as
+// generated files can be: its mark could change unseen. Other commits show other diffs, with viewed marks of their
+// own, so they start afresh, as does another pull request. Kept here rather than in each file's diff, so it holds for
+// the diffs not mounted too.
 import { computed, reactive, watch } from 'vue'
 
 import { fileMode, scope, shownFiles, viewedState, type PullFile } from '@/stores/pull'
@@ -15,7 +16,7 @@ watch([openPullKey, () => scope.value?.key], () => byHand.clear())
 watch(
   () => new Map(shownFiles.value.map((file) => [file.path, viewedState(file)])),
   (now, before) => {
-    for (const [path, state] of now) if (before.has(path) && before.get(path) !== state) byHand.delete(path)
+    for (const path of byHand.keys()) if (now.get(path) !== before.get(path)) byHand.delete(path)
   },
 )
 
