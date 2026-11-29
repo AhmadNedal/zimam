@@ -2,13 +2,15 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { triggerRef } from 'vue'
 
-import type { GitHub } from '@/lib/github'
+import { GitHubError, type GitHub } from '@/lib/github'
 import { branchOpened, ownBranches } from '@/stores/branches'
 import { backgroundClient, me, status } from '@/stores/data'
 import type { BranchItem } from '@/types'
 
 // The reads of the reader's branches, each answered when a test says: by its login, the branches it finds.
-const reads = vi.hoisted(() => [] as { login: string; answer: (found: unknown[]) => void; fail: () => void }[])
+// GitHub asking to wait, until `retryAt`.
+type Fail = (retryAt?: number) => void
+const reads = vi.hoisted(() => [] as { login: string; answer: (found: unknown[]) => void; fail: Fail; limit: Fail }[])
 vi.mock('@/lib/branches', async (original) => ({
   ...(await original<typeof import('@/lib/branches')>()),
   readOwnBranches: (_gh: unknown, login: string) =>
@@ -17,6 +19,7 @@ vi.mock('@/lib/branches', async (original) => ({
         login,
         answer: (branches) => resolve({ branches, opened: [] }),
         fail: () => reject(new Error('network')),
+        limit: (retryAt) => reject(new GitHubError('Rate limited', 'rate', retryAt)),
       }),
     ),
 }))
@@ -76,6 +79,26 @@ describe("the reader's branches in the list", () => {
     reads[2].fail()
     await flushPromises()
     expect(titles()).toEqual(['new'])
+  })
+
+  it('wait as long as GitHub asks, keeping theirs, before a sync reads them again', async () => {
+    signedIn('ali')
+    await flushPromises()
+    reads.at(-1)!.answer([branch('feat')])
+    await flushPromises()
+    await synced()
+    const now = Date.now()
+    reads.at(-1)!.limit(now + 300_000)
+    await flushPromises()
+    const asked = reads.length
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 60_000)
+    await synced()
+    expect(reads).toHaveLength(asked)
+    expect(titles()).toEqual(['feat'])
+    clock.mockReturnValue(now + 300_000)
+    await synced()
+    clock.mockRestore()
+    expect(reads).toHaveLength(asked + 1)
   })
 
   it('give a branch’s row way once its pull request is found open', async () => {

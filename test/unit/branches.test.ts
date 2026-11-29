@@ -166,6 +166,21 @@ describe("the reader's own branches", () => {
     await expect(read(gh)).rejects.toThrow('network')
   })
 
+  it('ask a few repositories at a time, and no more once GitHub asks to wait', async () => {
+    const names = Array.from({ length: 8 }, (_, n) => `acme/r${n}`)
+    const { gh, asked } = gitHub({ 'acme/r0': new GitHubError('Rate limited', 'rate', NOW + 300_000) }, {})
+    await expect(
+      read(
+        gh,
+        names.map((name) => repo(name)),
+      ),
+    ).rejects.toMatchObject({ kind: 'rate' })
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(asked.rest.map((path) => path.split('?')[0])).toEqual(
+      names.slice(0, 4).map((name) => `/repos/${name}/activity`),
+    )
+  })
+
   it('ask only repositories pushed to in the last month, not archived, and do without one that refuses', async () => {
     const { gh, asked } = gitHub(
       {

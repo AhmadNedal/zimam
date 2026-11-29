@@ -106,12 +106,42 @@ function toItem(own: Waiting): BranchItem {
 /** Whether GitHub refused a repository's record to the token, as one without access to it: it has no branches to show. */
 const refused = (error: unknown) => error instanceof GitHubError && (error.kind === 'auth' || error.kind === 'query')
 
+// As many repositories' records are asked at once as the client asks GitHub at once.
+const AT_ONCE = 4
+
+/**
+ * The branches `login` pushed to in each repository, a few repositories at a time. Once one fails, as when GitHub asks
+ * to wait, no more are asked; a repository that refuses has none.
+ */
+async function readAllPushes(gh: GitHub, login: string, repos: Repo[]): Promise<Own[]> {
+  const found: Own[][] = []
+  let next = 0
+  let failed = false
+  async function reader() {
+    while (!failed && next < repos.length) {
+      const at = next++
+      const repo = repos[at]
+      try {
+        found[at] = (await readPushes(gh, repo.fullName, login)).map((each) => ({ ...each, repo }))
+      } catch (error) {
+        if (!refused(error)) {
+          failed = true
+          throw error
+        }
+        found[at] = []
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: AT_ONCE }, reader))
+  return found.flat()
+}
+
 /**
  * The branches `login` pushed to in the last month in these repositories that have no pull request yet, as list
  * items, and the ids of those found with one, which a later read can leave out: `opened`, those known so. Only
  * repositories pushed to in that month are asked: a REST request for every 100 of the reader's changes in each, free
- * when nothing changed, then a query for every 25 branches found. Fails, as a network that's down makes it, but for a
- * repository that refuses.
+ * when nothing changed, then a query for every 25 branches found. Fails, as a network that's down or GitHub asking to
+ * wait makes it, but for a repository that refuses.
  */
 export async function readOwnBranches(
   gh: GitHub,
@@ -121,21 +151,11 @@ export async function readOwnBranches(
   opened: ReadonlySet<string>,
 ): Promise<{ branches: BranchItem[]; opened: string[] }> {
   const recent = repos.filter((repo) => !repo.isArchived && repo.pushedAt && now - Date.parse(repo.pushedAt) < KEPT_MS)
-  const pushed = await Promise.all(
-    recent.map((repo) =>
-      readPushes(gh, repo.fullName, login).then(
-        (found) => found.map((each) => ({ ...each, repo })),
-        (error: unknown) => {
-          if (refused(error)) return []
-          throw error
-        },
-      ),
-    ),
-  )
+  const pushed = await readAllPushes(gh, login, recent)
   // A record kept from an earlier read can still have a push the month since left behind.
   const found = await standing(
     gh,
-    pushed.flat().filter((own) => !opened.has(idOf(own)) && now - Date.parse(own.last) < KEPT_MS),
+    pushed.filter((own) => !opened.has(idOf(own)) && now - Date.parse(own.last) < KEPT_MS),
   )
   return { branches: found.waiting.map(toItem), opened: found.opened.map(idOf) }
 }
