@@ -2,12 +2,9 @@
 // they pushed to in the last month, in the workspace's repositories, that have commits their default branch hasn't.
 import type { BranchItem, Repo } from '@/types'
 
-import { readPushes, type Pushed } from './activity'
+import { KEPT_MS, readPushes, type Pushed } from './activity'
 import { GitHubError, type GitHub } from './github'
 import { compareUrl } from './refs'
-
-/** How far back a push counts: GitHub's record of a repository's activity keeps a month. */
-const MONTH = 30 * 86_400_000
 
 /** A branch the reader pushed to, in its repository. */
 type Own = Pushed & { repo: Repo }
@@ -23,9 +20,13 @@ const BATCH = 25
 
 type Raw = any // The raw answer isn't typed field by field.
 
-/** Of the branches pushed to, those still there, ahead of their default branch, with no pull request from them. */
-async function waiting(gh: GitHub, pushed: Own[]): Promise<Own[]> {
-  const kept: Own[] = []
+/**
+ * Of the branches pushed to, those still there, ahead of their default branch, with no pull request from them, and
+ * those found with one, which keep it: a closed or merged one counts.
+ */
+async function standing(gh: GitHub, pushed: Own[]): Promise<{ waiting: Own[]; opened: Own[] }> {
+  const waiting: Own[] = []
+  const opened: Own[] = []
   for (let start = 0; start < pushed.length; start += BATCH) {
     const batch = pushed.slice(start, start + BATCH)
     const variables: Record<string, string> = {}
@@ -40,24 +41,37 @@ async function waiting(gh: GitHub, pushed: Own[]): Promise<Own[]> {
     })
     const declared = batch.map((_, at) => `$o${at}: String!, $n${at}: String!, $h${at}: String!, $r${at}: String!`)
     const query = `query(${declared.join(', ')}) { ${batch.map((_, at) => STANDING(at)).join(' ')} }`
-    // A branch that's gone comes back as GitHub's NOT_FOUND at its place, beside the others. Anything else isn't an
-    // answer about the branch, so the branches stay as they were.
+    // A branch that's gone comes back as GitHub's NOT_FOUND at its place, beside the others. A comparison GitHub can't
+    // make, as of a long branch, errs at its place too: the branch is there and its own still, with commits likely.
+    // An error at no branch's place isn't an answer, so the branches stay as they were.
     const { data, errors } = await gh.request<Record<string, Raw>>(query, variables)
-    const failed = errors.find((error) => error.type !== 'NOT_FOUND')
-    if (failed) throw new Error(failed.message)
+    const unsure = new Set<unknown>()
+    for (const error of errors) {
+      if (error.type === 'NOT_FOUND') continue
+      if (!error.path) throw new Error(error.message)
+      unsure.add(error.path[0])
+    }
     batch.forEach((each, at) => {
       const found = data[`b${at}`]
-      const ahead = found?.defaultBranchRef?.compare?.aheadBy ?? 0
-      if (found?.ref && ahead > 0 && found.ref.associatedPullRequests.totalCount === 0) kept.push(each)
+      if (!found?.ref) return
+      const ahead = found.defaultBranchRef?.compare?.aheadBy
+      if (found.ref.associatedPullRequests.totalCount > 0) opened.push(each)
+      else if (ahead === undefined ? unsure.has(`b${at}`) : ahead > 0) waiting.push(each)
     })
   }
-  return kept
+  return { waiting, opened }
 }
 
-function toItem({ repo, branch, first, last, by }: Own): BranchItem {
+/** What tells a listed branch apart. GitHub doesn't mind the case of a repository's name, but git does a branch's. */
+export const branchIdOf = (repo: string, branch: string) => `branch ${repo.toLowerCase()} ${branch}`
+const idOf = ({ repo, branch }: Own) => branchIdOf(repo.fullName, branch)
+
+function toItem(own: Own): BranchItem {
+  const { repo, branch, first, last, by } = own
   return {
-    id: `branch ${repo.fullName.toLowerCase()} ${branch}`,
+    id: idOf(own),
     kind: 'branch',
+    branch,
     repoId: repo.id,
     number: null,
     title: branch,
@@ -82,11 +96,18 @@ const refused = (error: unknown) => error instanceof GitHubError && (error.kind 
 
 /**
  * The branches `login` pushed to in the last month in these repositories that have no pull request yet, as list
- * items. Only repositories pushed to in that month are asked: a REST request each, free when nothing changed, then a
- * query for every 25 branches found. Fails, as a network that's down makes it, but for a repository that refuses.
+ * items, and the ids of those found with one, which a later read can leave out: `opened`, those known so. Only
+ * repositories pushed to in that month are asked: a REST request each, free when nothing changed, then a query for
+ * every 25 branches found. Fails, as a network that's down makes it, but for a repository that refuses.
  */
-export async function readOwnBranches(gh: GitHub, login: string, repos: Repo[], now: number): Promise<BranchItem[]> {
-  const recent = repos.filter((repo) => !repo.isArchived && repo.pushedAt && now - Date.parse(repo.pushedAt) < MONTH)
+export async function readOwnBranches(
+  gh: GitHub,
+  login: string,
+  repos: Repo[],
+  now: number,
+  opened: ReadonlySet<string>,
+): Promise<{ branches: BranchItem[]; opened: string[] }> {
+  const recent = repos.filter((repo) => !repo.isArchived && repo.pushedAt && now - Date.parse(repo.pushedAt) < KEPT_MS)
   const pushed = await Promise.all(
     recent.map((repo) =>
       readPushes(gh, repo.fullName, login).then(
@@ -98,5 +119,9 @@ export async function readOwnBranches(gh: GitHub, login: string, repos: Repo[], 
       ),
     ),
   )
-  return (await waiting(gh, pushed.flat())).map(toItem)
+  const found = await standing(
+    gh,
+    pushed.flat().filter((own) => !opened.has(idOf(own))),
+  )
+  return { branches: found.waiting.map(toItem), opened: found.opened.map(idOf) }
 }

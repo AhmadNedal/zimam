@@ -237,7 +237,13 @@ describe('applyFilters', () => {
   })
 
   it('searches a branch by its name and repository, which has no number', () => {
-    const branch: BranchItem = { ...item('b', { title: 'feat/login' }), kind: 'branch', number: null, checks: null }
+    const branch: BranchItem = {
+      ...item('b', { title: 'feat/login' }),
+      kind: 'branch',
+      branch: 'feat/login',
+      number: null,
+      checks: null,
+    }
     const search = (q: string) => applyFilters([branch], { ...defaultFilters(), q }, ctx).items
     expect(search('feat/login acme/web')).toHaveLength(1)
     expect(search('#0')).toHaveLength(0)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { readOwnBranches } from '@/lib/branches'
-import { GitHubError, type GitHub } from '@/lib/github'
+import { GitHubError, type GitHub, type QueryError } from '@/lib/github'
 import type { Repo } from '@/types'
 
 const NOW = Date.parse('2026-11-29T12:00:00Z')
@@ -19,13 +19,13 @@ const change = (branch: string, type: string, at: string) => ({
 })
 
 /**
- * Where each branch stands, by `repo branch`: how far ahead of its default branch, and how many pull requests it has.
- * One not named is gone.
+ * Where each branch stands, by `repo branch`: how far ahead of its default branch, or that GitHub couldn't compare it,
+ * and how many pull requests it has. One not named is gone.
  */
-type Standing = { ahead: number; pulls: number }
+type Standing = { ahead: number | 'unknown'; pulls: number }
 
 // GitHub with each repository's activity, by its name, and where each branch stands; what it was asked.
-function gitHub(activity: Record<string, unknown[] | Error>, standing: Record<string, Standing>, main = 'main') {
+function gitHub(activity: Record<string, unknown[] | Error>, standing: Record<string, Standing>, fails?: QueryError) {
   const asked = { rest: [] as string[], checked: [] as string[], queries: 0 }
   const gh = {
     restKept: async (path: string) => {
@@ -38,20 +38,27 @@ function gitHub(activity: Record<string, unknown[] | Error>, standing: Record<st
     request: async (_query: string, variables: Record<string, string>) => {
       asked.queries++
       const data: Record<string, unknown> = {}
+      const errors: QueryError[] = fails ? [fails] : []
       for (let at = 0; variables[`o${at}`]; at++) {
         const key = `${variables[`o${at}`]}/${variables[`n${at}`]} ${variables[`h${at}`]}`
         asked.checked.push(key)
         const found = standing[key]
+        const compared = found && found.ahead !== 'unknown'
+        if (found?.ahead === 'unknown') errors.push({ type: 'TIMEOUT', path: [`b${at}`, 'compare'], message: 'slow' })
+        if (!found) errors.push({ type: 'NOT_FOUND', path: [`b${at}`, 'compare'], message: 'gone' })
         data[`b${at}`] = {
-          defaultBranchRef: { name: main, compare: found ? { aheadBy: found.ahead } : null },
+          defaultBranchRef: { compare: compared ? { aheadBy: found.ahead } : null },
           ref: found ? { associatedPullRequests: { totalCount: found.pulls } } : null,
         }
       }
-      return { data, errors: [] }
+      return { data, errors }
     },
   } as unknown as GitHub
   return { gh, asked }
 }
+
+const read = (gh: GitHub, repos = [repo('acme/web')], opened = new Set<string>()) =>
+  readOwnBranches(gh, 'ali', repos, NOW, opened)
 
 describe("the reader's own branches", () => {
   it('are those they pushed to that have commits of their own and no pull request, as list items', async () => {
@@ -60,21 +67,18 @@ describe("the reader's own branches", () => {
         'acme/web': [
           change('feat', 'push', '2026-11-29T09:00:00Z'),
           change('merged-away', 'push', '2026-11-29T08:00:00Z'),
-          change('opened', 'push', '2026-11-28T08:00:00Z'),
+          change('gone', 'push', '2026-11-28T09:00:00Z'),
           change('feat', 'branch_creation', '2026-11-27T08:00:00Z'),
         ],
       },
-      {
-        'acme/web feat': { ahead: 2, pulls: 0 },
-        'acme/web merged-away': { ahead: 0, pulls: 0 },
-        'acme/web opened': { ahead: 3, pulls: 1 },
-      },
+      { 'acme/web feat': { ahead: 2, pulls: 0 }, 'acme/web merged-away': { ahead: 0, pulls: 0 } },
     )
-    const found = await readOwnBranches(gh, 'ali', [repo('acme/web')], NOW)
+    const found = await read(gh)
     expect(asked.rest).toEqual(['/repos/acme/web/activity?time_period=month&per_page=100&actor=ali'])
-    expect(found).toEqual([
+    expect(found.branches).toEqual([
       expect.objectContaining({
         kind: 'branch',
+        branch: 'feat',
         repoId: 'R-acme/web',
         title: 'feat',
         url: 'https://github.com/acme/web/compare/feat',
@@ -86,24 +90,48 @@ describe("the reader's own branches", () => {
     ])
   })
 
-  it('leave out the default branch, the merge queue’s, and one deleted since its last push', async () => {
+  it('say which have a pull request, any, and leave those known to out of the next read', async () => {
+    const { gh, asked } = gitHub(
+      {
+        'acme/web': [change('opened', 'push', '2026-11-29T09:00:00Z'), change('feat', 'push', '2026-11-29T08:00:00Z')],
+      },
+      { 'acme/web opened': { ahead: 3, pulls: 1 }, 'acme/web feat': { ahead: 1, pulls: 0 } },
+    )
+    const first = await read(gh)
+    expect(first.branches.map((each) => each.title)).toEqual(['feat'])
+    expect(first.opened).toHaveLength(1)
+    asked.checked.length = 0
+    const next = await read(gh, undefined, new Set(first.opened))
+    expect(asked.checked).toEqual(['acme/web feat'])
+    expect(next.branches.map((each) => each.title)).toEqual(['feat'])
+  })
+
+  it('keep a branch GitHub couldn’t compare, and fail at an error no branch’s', async () => {
+    const pushed = { 'acme/web': [change('long', 'push', '2026-11-29T09:00:00Z')] }
+    const { gh } = gitHub(pushed, { 'acme/web long': { ahead: 'unknown', pulls: 0 } })
+    expect((await read(gh)).branches.map((each) => each.title)).toEqual(['long'])
+    const failing = gitHub(pushed, { 'acme/web long': { ahead: 1, pulls: 0 } }, { message: 'Something went wrong' })
+    await expect(read(failing.gh)).rejects.toThrow('Something went wrong')
+  })
+
+  it('leave out the merge queue’s branches, and one deleted since its last push', async () => {
     const { gh, asked } = gitHub(
       {
         'acme/web': [
-          change('main', 'pr_merge', '2026-11-29T09:00:00Z'),
           change('gh-readonly-queue/main/pr-12-abc', 'push', '2026-11-29T08:30:00Z'),
           change('done', 'branch_deletion', '2026-11-29T08:00:00Z'),
           change('done', 'push', '2026-11-28T08:00:00Z'),
           change('again', 'push', '2026-11-29T07:00:00Z'),
           change('again', 'branch_deletion', '2026-11-28T07:00:00Z'),
+          change('again', 'push', '2026-11-27T07:00:00Z'),
         ],
       },
-      { 'acme/web main': { ahead: 0, pulls: 0 }, 'acme/web again': { ahead: 1, pulls: 0 } },
+      { 'acme/web again': { ahead: 1, pulls: 0 } },
     )
-    const found = await readOwnBranches(gh, 'ali', [repo('acme/web')], NOW)
-    expect(asked.checked).toEqual(['acme/web main', 'acme/web again'])
+    const found = await read(gh)
+    expect(asked.checked).toEqual(['acme/web again'])
     // Made again after a deletion, it starts where it was made again, not where the deleted one did.
-    expect(found).toEqual([
+    expect(found.branches).toEqual([
       expect.objectContaining({ title: 'again', createdAt: '2026-11-29T07:00:00Z', updatedAt: '2026-11-29T07:00:00Z' }),
     ])
   })
@@ -114,14 +142,13 @@ describe("the reader's own branches", () => {
       { 'acme/web': names.map((name) => change(name, 'push', '2026-11-29T09:00:00Z')) },
       Object.fromEntries(names.map((name) => [`acme/web ${name}`, { ahead: 1, pulls: 0 }])),
     )
-    const found = await readOwnBranches(gh, 'ali', [repo('acme/web')], NOW)
-    expect(found).toHaveLength(30)
+    expect((await read(gh)).branches).toHaveLength(30)
     expect(asked.queries).toBe(2)
   })
 
   it('fail when a repository can’t be read now, rather than leave its branches out', async () => {
     const { gh } = gitHub({ 'acme/web': new GitHubError('network', 'network') }, {})
-    await expect(readOwnBranches(gh, 'ali', [repo('acme/web')], NOW)).rejects.toThrow('network')
+    await expect(read(gh)).rejects.toThrow('network')
   })
 
   it('ask only repositories pushed to in the last month, not archived, and do without one that refuses', async () => {
@@ -139,11 +166,11 @@ describe("the reader's own branches", () => {
       repo('acme/shelf', { isArchived: true }),
       repo('acme/empty', { pushedAt: null }),
     ]
-    const found = await readOwnBranches(gh, 'ali', repos, NOW)
+    const found = await read(gh, repos)
     expect(asked.rest.map((path) => path.split('?')[0])).toEqual([
       '/repos/acme/web/activity',
       '/repos/acme/api/activity',
     ])
-    expect(found.map((each) => each.repoId)).toEqual(['R-acme/api'])
+    expect(found.branches.map((each) => each.repoId)).toEqual(['R-acme/api'])
   })
 })

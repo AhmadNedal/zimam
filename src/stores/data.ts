@@ -38,7 +38,7 @@ export function itemRef(item: ListItem): IssueRef | null {
 /** The branches a listed branch compares, from its repository's default branch, or null for any other item. */
 export function itemBranches(item: ListItem): CompareAddress | null {
   const repo = repos.value.get(item.repoId)
-  return repo && item.kind === 'branch' ? { repo: repo.fullName, base: null, head: item.title } : null
+  return repo && item.kind === 'branch' ? { repo: repo.fullName, base: null, head: item.branch } : null
 }
 
 /** Where a listed issue lives, or null for a pull request or a repository that isn't loaded. */

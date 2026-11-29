@@ -3,18 +3,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { triggerRef } from 'vue'
 
 import type { GitHub } from '@/lib/github'
-import { ownBranches } from '@/stores/branches'
+import { branchOpened, ownBranches } from '@/stores/branches'
 import { backgroundClient, me, status } from '@/stores/data'
 import type { BranchItem } from '@/types'
 
 // The reads of the reader's branches, each answered when a test says: by its login, the branches it finds.
 const reads = vi.hoisted(() => [] as { login: string; answer: (found: unknown[]) => void; fail: () => void }[])
-vi.mock('@/lib/branches', () => ({
+vi.mock('@/lib/branches', async (original) => ({
+  ...(await original<typeof import('@/lib/branches')>()),
   readOwnBranches: (_gh: unknown, login: string) =>
-    new Promise((resolve, reject) => reads.push({ login, answer: resolve, fail: () => reject(new Error('network')) })),
+    new Promise((resolve, reject) =>
+      reads.push({
+        login,
+        answer: (branches) => resolve({ branches, opened: [] }),
+        fail: () => reject(new Error('network')),
+      }),
+    ),
 }))
 
-const branch = (title: string) => ({ id: title, kind: 'branch', title }) as BranchItem
+const branch = (title: string) =>
+  ({ id: `branch acme/web ${title}`, kind: 'branch', branch: title, title }) as BranchItem
 const titles = () => ownBranches.value.map((each) => each.title)
 
 // A sync that ends, as each brings its time.
@@ -28,6 +36,9 @@ function signedIn(login: string | null) {
 }
 
 beforeEach(async () => {
+  // A read a test left waiting ends, so the next test's reads start.
+  for (const read of reads) read.answer([])
+  await flushPromises()
   reads.length = 0
   signedIn(null)
   backgroundClient.value = {} as GitHub
@@ -48,19 +59,32 @@ describe("the reader's branches in the list", () => {
     expect(reads).toHaveLength(2)
   })
 
-  it('take the last read’s answer, and keep theirs when a read fails', async () => {
+  it('read one at a time, once more after for the syncs meanwhile, and keep theirs when a read fails', async () => {
     signedIn('ali')
     await flushPromises()
     await synced()
-    const [first, second] = reads
-    second.answer([branch('new')])
-    first.answer([branch('old')])
+    await synced()
+    // Still the first read: the syncs since wait for it, as one more.
+    expect(reads).toHaveLength(1)
+    reads[0].answer([branch('old')])
+    await flushPromises()
+    expect(reads).toHaveLength(2)
+    reads[1].answer([branch('new')])
     await flushPromises()
     expect(titles()).toEqual(['new'])
     await synced()
-    reads.at(-1)!.fail()
+    reads[2].fail()
     await flushPromises()
     expect(titles()).toEqual(['new'])
+  })
+
+  it('give a branch’s row way once its pull request is found open', async () => {
+    signedIn('ali')
+    await flushPromises()
+    reads.at(-1)!.answer([branch('feat'), branch('fix')])
+    await flushPromises()
+    branchOpened('Acme/Web', 'feat')
+    expect(titles()).toEqual(['fix'])
   })
 
   it('go with the workspace they were read for', async () => {

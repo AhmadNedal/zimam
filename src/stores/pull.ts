@@ -39,6 +39,7 @@ import { inSight } from '@/lib/sight'
 import { BASE, changeKey, onAllChanges, readFile, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
 import type { FileMode, Item } from '@/types'
 
+import { branchOpened } from './branches'
 import { client, itemRef, items, status } from './data'
 import { activeWorkspace, postShown, settings } from './settings'
 import { sharedRecord } from './shared'
@@ -217,6 +218,7 @@ async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   s.lastVisit = sessionVisits.get(s.key) ?? null
   recordVisit(s, subject)
   s.subject = subject
+  pullFound(subject)
   if (!hasDiff(subject)) return
   readRuns(s, subject)
   // What the address shows first, then all the changes, which the marks since the last visit count in, then what the
@@ -226,6 +228,11 @@ async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   void readWhole(s, subject).then(() => {
     if (onCommits) void readCommits(s, subject)
   })
+}
+
+/** Tells the list two branches compared have a pull request now, so the head's row gives way to the pull request's. */
+function pullFound(subject: Subject) {
+  if (!isPull(subject) && subject.pull) branchOpened(subject.ref.repo, subject.ref.head)
 }
 
 /** Whether there's a diff to read: a pull request always has one. */
@@ -352,6 +359,7 @@ async function readAgain(s: Session): Promise<boolean> {
       // Branches that drew apart have a diff now, read whole.
       const diffNow = hasDiff(next) && !hasDiff(before)
       s.subject = next
+      pullFound(next)
       if (isPull(next)) s.listed = listedAfter(listed, s.listed, next)
       s.readAt = readAt
       if (!hasDiff(next)) continue

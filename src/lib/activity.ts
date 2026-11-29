@@ -12,12 +12,15 @@ interface Activity {
   actor: { login: string; avatar_url: string } | null
 }
 
-/** A branch pushed to in the month: when first and last, and who pushed last. */
+/** How far back the record is read: GitHub keeps a month of it. */
+export const KEPT_MS = 30 * 86_400_000
+
+/** A branch pushed to in the month: when first and last, and who pushed last, if GitHub still knows them. */
 export interface Pushed {
   branch: string
   first: string
   last: string
-  by: Person
+  by: Person | null
 }
 
 const HEADS = 'refs/heads/'
@@ -41,7 +44,7 @@ export async function readPushes(gh: GitHub, repo: string, actor?: string): Prom
     const deleted = change.activity_type === 'branch_deletion'
     const known = found.get(branch)
     if (!known) {
-      const by = { login: change.actor?.login ?? '', avatarUrl: change.actor?.avatar_url ?? '' }
+      const by = change.actor && { login: change.actor.login, avatarUrl: change.actor.avatar_url }
       const at = change.timestamp
       found.set(branch, { pushed: deleted ? null : { branch, first: at, last: at, by }, ended: deleted })
     } else if (!known.ended) {

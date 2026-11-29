@@ -152,7 +152,7 @@ export async function readBranches(
   const pushed: Branch[] = pushes.map(({ branch, last, by }) => ({
     name: branch,
     at: last,
-    author: { login: by.login || null, name: by.login, avatarUrl: by.avatarUrl },
+    author: { login: by?.login ?? null, name: by?.login ?? '', avatarUrl: by?.avatarUrl ?? '' },
   }))
   const listed = new Set(named.branches.map((branch) => branch.name))
   const complete = named.total <= named.branches.length

@@ -177,10 +177,9 @@ export function showCompare(compare: CompareAddress) {
 /** The issue, pull request or branch closed last, for its row in the list to take the focus back. */
 export const closedLast = ref<IssueRef | CompareAddress | null>(null)
 watch([openIssue, openPull, openCompare], ([issue, pull, compare], [issueBefore, pullBefore, compareBefore]) => {
+  const closed = (!issue && issueBefore) || (!pull && pullBefore) || (!compare && compareBefore)
   // A copy, so closing the same one again counts as news.
-  const closed = (issueBefore && !issue && issueBefore) || (pullBefore && !pull && pullBefore)
   if (closed) closedLast.value = { ...closed }
-  else if (compareBefore && !compare) closedLast.value = { ...compareBefore }
 })
 
 /** Whether a listed item is what was closed last. */

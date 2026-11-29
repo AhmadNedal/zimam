@@ -174,6 +174,7 @@ export interface Item {
  */
 export interface BranchItem extends Omit<Item, 'kind' | 'number' | 'checks'> {
   kind: 'branch'
+  branch: string
   number: null
   checks: null
 }
