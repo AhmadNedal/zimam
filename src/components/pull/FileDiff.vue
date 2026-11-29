@@ -463,11 +463,14 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
       <p v-else-if="ready && !ready.lines.length" class="px-4 py-6 text-center text-[13px] text-muted">
         {{ t('pull.empty') }}
       </p>
-      <!-- A container: rows that keep to the visible width size by `cqw`, so a resize restyles them alone, not every line. -->
+      <!-- A container: rows that keep to the visible width size by `cqw`, so a resize restyles them alone, not every line.
+           Code reads left to right, and so does its scroller: one that takes a right-to-left page's direction starts
+           scrolled to its far end, with the line numbers held over the code. -->
       <div
         v-else-if="ready"
         class="@container"
         :class="!wrap && mode === 'unified' && 'overflow-x-auto overscroll-x-contain'"
+        dir="ltr"
         @wheel="onWheel"
       >
         <div
@@ -475,17 +478,11 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
           class="diff-code relative grid"
           :class="[layout, wrap ? 'diff-wrap' : 'diff-scroll', !wrap && mode === 'unified' && 'w-max min-w-full']"
           :style="digits"
-          dir="ltr"
         >
           <DiffRows :rows="rows" :mode="mode" :wrap="wrap" :old="oldTokens" :new="newTokens" @expand="expand" />
         </div>
 
-        <div
-          v-if="!wrap && mode === 'split'"
-          class="diff-bars diff-split sticky bottom-0 z-1 grid h-3"
-          :style="digits"
-          dir="ltr"
-        >
+        <div v-if="!wrap && mode === 'split'" class="diff-bars diff-split sticky bottom-0 z-1 grid h-3" :style="digits">
           <span />
           <div ref="barOld" class="overflow-x-auto" @scroll="shift('old', $event)">
             <div class="diff-span h-px" :style="{ '--longest': longest.old }" />
