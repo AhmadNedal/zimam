@@ -233,7 +233,7 @@ const branch = (name: string, at: string) =>
     id: `branch acme/web ${name}`,
     kind: 'branch',
     repoId: 'R1',
-    number: 0,
+    number: null,
     title: name,
     url: '',
     state: 'open',

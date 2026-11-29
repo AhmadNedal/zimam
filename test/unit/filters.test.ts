@@ -236,6 +236,14 @@ describe('applyFilters', () => {
     expect(found.items).toHaveLength(1)
   })
 
+  it('searches a branch by its name and repository, which has no number', () => {
+    const branch = item('b', { kind: 'branch', title: 'feat/login', number: null })
+    const search = (q: string) => applyFilters([branch], { ...defaultFilters(), q }, ctx).items
+    expect(search('feat/login acme/web')).toHaveLength(1)
+    expect(search('#0')).toHaveLength(0)
+    expect(search('#null')).toHaveLength(0)
+  })
+
   it('searches a renamed repository by its new name, as `repo:` does', () => {
     const found = [item('a', { title: 'Fix login' })]
     const search = (q: string, context: Context) => applyFilters(found, { ...defaultFilters(), q }, context).items

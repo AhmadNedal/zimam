@@ -93,7 +93,7 @@ function toItem({ repo, branch, first, last, by }: Pushed): Item {
     id: branchId(repo.fullName, branch),
     kind: 'branch',
     repoId: repo.id,
-    number: 0,
+    number: null,
     title: branch,
     url: compareUrl({ repo: repo.fullName, base: null, head: branch }),
     state: 'open',

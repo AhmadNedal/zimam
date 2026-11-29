@@ -149,7 +149,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-x-2 gap-y-1" :class="compact ? 'flex-nowrap' : 'flex-wrap'">
         <span v-if="compact" class="shrink-0 font-mono text-xs text-muted" dir="ltr"
-          >{{ repoName }}<template v-if="!branch">#{{ item.number }}</template></span
+          >{{ repoName }}<template v-if="item.number !== null">#{{ item.number }}</template></span
         >
         <!-- A compact title takes its direction from its own words. The hidden state text has a direction of its own, so it
              doesn't count, and neither would a title in <bdi>. -->
@@ -181,7 +181,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
 
       <div v-if="!compact" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-muted">
         <span class="font-mono text-xs text-toned" dir="ltr"
-          >{{ repoName }}<span v-if="!branch" class="text-muted">#{{ item.number }}</span></span
+          >{{ repoName }}<span v-if="item.number !== null" class="text-muted">#{{ item.number }}</span></span
         >
         <span v-if="archived">{{ t('item.archived') }}</span>
         <!-- Out of the Tab order, like the faces: the row's stops are its title and its checks. -->

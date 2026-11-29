@@ -146,8 +146,8 @@ export interface Item {
   id: string
   kind: ItemKind
   repoId: string
-  /** 0 for a branch, which has none. */
-  number: number
+  /** Null for a branch, which has none. */
+  number: number | null
   /** A branch's is its name. */
   title: string
   url: string

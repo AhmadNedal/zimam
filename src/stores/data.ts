@@ -32,7 +32,7 @@ const oneOwner = computed(() => owners.value.size <= 1)
 /** Where a listed issue or pull request lives, or null for a branch, or for a repository that isn't loaded. */
 export function itemRef(item: Item): IssueRef | null {
   const repo = repos.value.get(item.repoId)
-  return repo && item.kind !== 'branch' ? { repo: repo.fullName, number: item.number } : null
+  return repo && item.number !== null ? { repo: repo.fullName, number: item.number } : null
 }
 
 /** The branches a listed branch compares, from its repository's default branch, or null for any other item. */

@@ -390,7 +390,8 @@ function matchesText(item: Item, facts: Facts, terms: string[], ctx: Context): b
   // A repository renamed keeps its items as they were, so the text is made again once its name isn't the one it holds.
   const repo = ctx.repos.get(item.repoId)?.fullName ?? ''
   if (facts.text === undefined || facts.textRepo !== repo) {
-    facts.text = normalize([item.title, `#${item.number}`, repo, ...item.labels.map((label) => label.name)].join(' '))
+    const number = item.number === null ? [] : [`#${item.number}`]
+    facts.text = normalize([item.title, ...number, repo, ...item.labels.map((label) => label.name)].join(' '))
     facts.textRepo = repo
   }
   for (const term of terms) if (!facts.text.includes(term)) return false
