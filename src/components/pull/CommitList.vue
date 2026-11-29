@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The pull request's commits, newest last, with their checks, what's new since the last visit, and those viewed whole.
+// The pull request's commits, or the branch's, newest last, with their checks, what's new since the last visit, and those viewed whole.
 // Picking one shows its changes alone in the diff, and Shift picks the run from the one picked before. All the changes
 // come first.
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -13,9 +13,18 @@ import { toDiff } from '@/components/pull/navigation'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
-import { commitUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
-import { freshCommit, pull, scope, showAllChanges, showCommits, totals, viewedWhole } from '@/stores/pull'
+import {
+  commitLink,
+  freshCommit,
+  owner,
+  scope,
+  showAllChanges,
+  showCommits,
+  subject,
+  totals,
+  viewedWhole,
+} from '@/stores/pull'
 
 const { t } = useI18n()
 
@@ -42,7 +51,7 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
 </script>
 
 <template>
-  <SkeletonLines v-if="!pull" :lines="8" :label="t('pull.loading')" class="p-4" />
+  <SkeletonLines v-if="!subject" :lines="8" :label="t('pull.loading')" class="p-4" />
   <ul v-else class="pb-6 text-[13px]" @keydown="arrows">
     <li
       class="relative flex items-center gap-3 border-b border-default px-4 py-3 transition-colors"
@@ -59,7 +68,7 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
       </button>
     </li>
     <li
-      v-for="(commit, index) in pull.commits"
+      v-for="(commit, index) in subject.commits"
       :key="commit.oid"
       class="relative flex items-start gap-3 border-b border-default px-4 py-3 transition-colors"
       :class="picked(index) ? 'picked' : 'hover:bg-elevated/60'"
@@ -84,7 +93,7 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
       >
         <bdi class="line-clamp-2 font-medium text-highlighted" dir="auto">{{ commit.headline }}</bdi>
         <span class="text-muted">
-          <template v-if="commit.author.login !== pull.post.author?.login"
+          <template v-if="commit.author.login !== owner"
             ><bdi>{{ commit.author.login ?? commit.author.name }}</bdi> ·
           </template>
           <TimeAgo :at="commit.at" />
@@ -99,7 +108,7 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
         :class="CHECK_LOOKS[commit.checks].color"
       />
       <a
-        :href="commitUrl(pull.ref, commit.oid)"
+        :href="commitLink(commit.oid)"
         target="_blank"
         rel="noopener"
         :aria-label="t('pull.scope.onGitHub', { sha: commit.short })"
@@ -107,10 +116,10 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
         >{{ commit.short }}</a
       >
     </li>
-    <li v-if="pull.commitCount > pull.commits.length" class="px-4 py-3 text-[12px] text-muted">
-      {{ t('pull.moreCommits', { n: formatNumber(pull.commitCount - pull.commits.length) }) }}
+    <li v-if="subject.commitCount > subject.commits.length" class="px-4 py-3 text-[12px] text-muted">
+      {{ t('pull.moreCommits', { n: formatNumber(subject.commitCount - subject.commits.length) }) }}
     </li>
-    <li v-if="pull.commits.length > 1" class="px-4 py-3 text-[12px] text-muted pointer-coarse:hidden">
+    <li v-if="subject.commits.length > 1" class="px-4 py-3 text-[12px] text-muted pointer-coarse:hidden">
       {{ t('pull.scope.shift') }}
     </li>
   </ul>

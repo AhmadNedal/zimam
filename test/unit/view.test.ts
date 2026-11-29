@@ -1,7 +1,25 @@
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
-import { closeIssue, filters, go, itemsLink, openIssue, page, resetFilters, showIssue, showItems } from '@/stores/view'
+import {
+  closeIssue,
+  filters,
+  go,
+  itemsLink,
+  leavePull,
+  openCompare,
+  openedFrom,
+  openIssue,
+  openPull,
+  page,
+  pasteCompare,
+  pullPart,
+  resetFilters,
+  showCompare,
+  showIssue,
+  showItems,
+  showPull,
+} from '@/stores/view'
 
 const back = () =>
   new Promise((resolve) => {
@@ -128,5 +146,66 @@ describe('the open issue', () => {
     history.pushState(null, '', '/?issue=acme%2Fweb')
     dispatchEvent(new PopStateEvent('popstate'))
     expect(openIssue.value).toBeNull()
+  })
+})
+
+// Pastes text, and says whether that took the place of the search. jsdom has no clipboard: an event that carries the
+// text is enough.
+function paste(text: string) {
+  const event = new Event('paste', { cancelable: true }) as ClipboardEvent
+  Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } })
+  pasteCompare(event)
+  return event.defaultPrevented
+}
+
+describe('two branches compared', () => {
+  const BRANCHES = { repo: 'acme/web', base: 'main', head: 'feat/x' }
+
+  it('open from the repositories at GitHub’s address, and Back returns there', async () => {
+    go('repos')
+    showCompare({ repo: 'acme/web', base: null, head: null })
+    expect(page.value).toBe('compare')
+    expect(location.pathname).toBe('/acme/web/compare')
+    expect(openedFrom.value).toBe('repos')
+    // Picking the branches takes over the page's entry.
+    showCompare(BRANCHES)
+    await nextTick()
+    expect(location.pathname).toBe('/acme/web/compare/main...feat/x')
+    expect(pullPart.value).toBe('files')
+    await back()
+    expect(page.value).toBe('repos')
+    expect(openCompare.value).toBeNull()
+  })
+
+  it('give their entry to the pull request opened from them, so Back leaves both', async () => {
+    showItems({})
+    showCompare(BRANCHES)
+    showPull({ repo: 'acme/web', number: 7 }, 'files')
+    await nextTick()
+    expect(location.pathname).toBe('/acme/web/pull/7/files')
+    expect(openCompare.value).toBeNull()
+    await back()
+    expect(page.value).toBe('items')
+    expect(openPull.value).toBeNull()
+  })
+
+  it('come back with their address, and leave for the list when the address opened them', async () => {
+    history.pushState(null, '', '/acme/web/compare/main...feat/x')
+    history.pushState(null, '', '/')
+    await back()
+    expect(page.value).toBe('compare')
+    expect(openCompare.value).toEqual(BRANCHES)
+    openedFrom.value = 'items'
+    leavePull()
+    expect(page.value).toBe('items')
+  })
+
+  it('open from a pasted compare link, leaving any other text to the search', () => {
+    showItems({})
+    expect(paste('label:bug')).toBe(false)
+    expect(page.value).toBe('items')
+    expect(paste('https://github.com/acme/web/compare/main...feat/x')).toBe(true)
+    expect(page.value).toBe('compare')
+    expect(openCompare.value).toEqual(BRANCHES)
   })
 })

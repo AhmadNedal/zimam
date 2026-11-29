@@ -1,0 +1,238 @@
+import { flushPromises } from '@vue/test-utils'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Changes, Heads } from '@/lib/changes'
+import type { Comparison } from '@/lib/compare'
+import type { GitHub } from '@/lib/github'
+import type { Pull } from '@/lib/pull'
+import { client } from '@/stores/data'
+import { comparison, missingBranch, pull, setViewed, shownFiles, viewedState } from '@/stores/pull'
+import { openCompare, openPull } from '@/stores/view'
+
+// GitHub as the page reads two branches compared, and the pull request opened from them later.
+const github = vi.hoisted(() => ({
+  comparisons: [] as (Comparison | Error)[],
+  comparisonReads: 0,
+  pull: null as Pull | null,
+  changeReads: [] as Heads[],
+  // A file's blob, where it isn't its path: another version of it.
+  blobs: new Map<string, string>(),
+  runReads: [] as string[],
+}))
+vi.mock('@/lib/compare', async (original) => ({
+  ...(await original<typeof import('@/lib/compare')>()),
+  readComparison: async () => {
+    const next = github.comparisons[Math.min(github.comparisonReads++, github.comparisons.length - 1)]
+    if (next instanceof Error) throw next
+    return next
+  },
+}))
+vi.mock('@/lib/pull', async (original) => ({
+  ...(await original<typeof import('@/lib/pull')>()),
+  readPull: async (_gh: unknown, _ref: unknown, onHeads?: (heads: Pull) => void) => {
+    onHeads?.(github.pull!)
+    return github.pull!
+  },
+}))
+vi.mock('@/lib/changes', async (original) => ({
+  ...(await original<typeof import('@/lib/changes')>()),
+  readChanges: async (_gh: unknown, heads: Heads) => {
+    github.changeReads.push(heads)
+    const files = ['one.ts', 'two.ts'].map((path) => ({ ...file(path), blob: github.blobs.get(path) ?? path }))
+    const changes: Changes = { mergeBase: 'mb', files, capped: false }
+    return { changes, attributes: null }
+  },
+  readTexts: async (_gh: unknown, _repo: string, at: string[]) =>
+    at.map(() => ({ content: { text: 'a\n' }, version: 'v' })),
+  readVersions: async () => [],
+}))
+vi.mock('@/lib/checks', async (original) => ({
+  ...(await original<typeof import('@/lib/checks')>()),
+  readCommitRuns: async (_gh: unknown, repo: string, oid: string) => {
+    github.runReads.push(`${repo}@${oid}`)
+    return { total: 0, runs: [] }
+  },
+  readCheckRuns: async () => ({ total: 0, runs: [] }),
+}))
+
+// Each test compares a branch of its own, opened as a pull request of its own: what the reader saw of one stays.
+let BRANCHES = { repo: 'acme/web', base: 'main', head: 'feat' }
+let NUMBER = 0
+let COMPARED = ''
+
+const file = (path: string) => ({
+  path,
+  oldPath: null,
+  status: 'added' as const,
+  additions: 1,
+  deletions: 0,
+  blob: path,
+})
+
+function compared(extra: Partial<Comparison> = {}): Comparison {
+  return {
+    ref: BRANCHES,
+    baseOid: 'b1',
+    headOid: 'h1',
+    ahead: 1,
+    behind: 0,
+    standing: 'ahead',
+    commits: [],
+    commitCount: 1,
+    checks: 'success',
+    pull: null,
+    ...extra,
+  }
+}
+
+// The pull request opened from the branches, as its own page reads it.
+function opened(base = 'main'): Pull {
+  return {
+    id: 'P1',
+    ref: { repo: 'acme/web', number: NUMBER },
+    url: '',
+    title: 'Add a thing',
+    state: 'open',
+    post: { id: 'post', url: '', author: null, role: null, createdAt: '', edited: false, html: '', hidden: null },
+    mergedBy: null,
+    mergedAt: null,
+    updatedAt: '2026-11-29T10:00:00Z',
+    base,
+    head: BRANCHES.head,
+    headOwner: 'acme',
+    cross: false,
+    baseOid: 'b1',
+    headOid: 'h1',
+    additions: 2,
+    deletions: 0,
+    changedFiles: 2,
+    review: 'optional',
+    merge: 'clean',
+    behind: false,
+    checks: null,
+    labels: [],
+    assignees: [],
+    requested: [],
+    verdicts: [],
+    commits: [],
+    commitCount: 1,
+    files: [],
+    entries: [],
+    threads: [],
+    cut: false,
+  }
+}
+
+const seen = () => JSON.parse(localStorage.getItem('zimam:seen:') ?? '{}')
+
+async function compare(...answers: (Comparison | Error)[]) {
+  github.comparisons = answers
+  github.comparisonReads = 0
+  openPull.value = null
+  openCompare.value = { ...BRANCHES }
+  await flushPromises()
+}
+
+async function openThePull(base?: string) {
+  github.pull = opened(base)
+  openCompare.value = null
+  openPull.value = { repo: 'acme/web', number: NUMBER }
+  await flushPromises()
+}
+
+beforeEach(() => {
+  NUMBER++
+  BRANCHES = { repo: 'acme/web', base: 'main', head: `feat-${NUMBER}` }
+  COMPARED = `acme/web/compare/main...feat-${NUMBER}`
+  github.changeReads = []
+  github.runReads = []
+  github.blobs = new Map()
+})
+// One client throughout: another would open the last test's branches again.
+client.value = {} as GitHub
+afterAll(() => {
+  openCompare.value = null
+  openPull.value = null
+})
+
+describe('two branches compared on their own page', () => {
+  it('read their files as a pull request’s, all but GitHub’s count of them, and the head’s checks', async () => {
+    await compare(compared())
+    expect(comparison.value?.headOid).toBe('h1')
+    expect(pull.value).toBeNull()
+    expect(shownFiles.value.map((each) => each.path)).toEqual(['one.ts', 'two.ts'])
+    expect(github.changeReads).toEqual([expect.objectContaining({ baseOid: 'b1', headOid: 'h1', ref: BRANCHES })])
+    expect(github.runReads).toEqual(['acme/web@h1'])
+  })
+
+  it('read no diff when the head has nothing the base hasn’t', async () => {
+    await compare(compared({ ahead: 0, behind: 3, standing: 'behind' }))
+    expect(comparison.value?.standing).toBe('behind')
+    expect(github.changeReads).toEqual([])
+    expect(github.runReads).toEqual([])
+  })
+
+  it('say which branch isn’t there', async () => {
+    const { MissingBranch } = await import('@/lib/compare')
+    await compare(new MissingBranch(BRANCHES.head))
+    expect(missingBranch.value).toBe(BRANCHES.head)
+  })
+
+  it('keep what the reader viewed under the two branches', async () => {
+    await compare(compared())
+    setViewed(shownFiles.value.slice(0, 1), true)
+    await flushPromises()
+    expect(Object.keys(seen()[COMPARED].ticked)).toEqual(['one.ts'])
+  })
+
+  it('read again once their tab is back in sight a minute later, and read the diff once the head moves ahead', async () => {
+    await compare(compared({ ahead: 0, standing: 'identical' }), compared({ headOid: 'h2' }))
+    expect(github.changeReads).toEqual([])
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    clock.mockRestore()
+    expect(comparison.value?.headOid).toBe('h2')
+    expect(github.changeReads.map((heads) => heads.headOid)).toEqual(['h2'])
+    expect(shownFiles.value).toHaveLength(2)
+  })
+})
+
+describe('the pull request opened from two branches compared', () => {
+  it('takes what the reader viewed of them, once', async () => {
+    await compare(compared())
+    setViewed(shownFiles.value.slice(0, 1), true)
+    await flushPromises()
+    await openThePull()
+    expect(shownFiles.value.map(viewedState)).toEqual(['viewed', null])
+    expect(seen()[COMPARED]).toBeUndefined()
+    // Unticked there, the file stays unticked: the comparison gave its ticks once.
+    setViewed(shownFiles.value.slice(0, 1), false)
+    await openThePull()
+    expect(shownFiles.value.map(viewedState)).toEqual([null, null])
+  })
+
+  it('keeps its own ticks over the comparison’s', async () => {
+    await openThePull()
+    setViewed(shownFiles.value.slice(1), true)
+    // The branches compared at an older version of two.ts, viewed there too.
+    github.blobs.set('two.ts', 'older')
+    await compare(compared())
+    setViewed(shownFiles.value, true)
+    await flushPromises()
+    github.blobs.clear()
+    await openThePull()
+    expect(shownFiles.value.map(viewedState)).toEqual(['viewed', 'viewed'])
+  })
+
+  it('leaves the ticks of branches compared with another base: theirs start elsewhere', async () => {
+    await compare(compared())
+    setViewed(shownFiles.value, true)
+    await flushPromises()
+    await openThePull('release')
+    expect(shownFiles.value.map(viewedState)).toEqual([null, null])
+    expect(seen()[COMPARED]).toBeDefined()
+  })
+})

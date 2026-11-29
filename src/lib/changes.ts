@@ -66,23 +66,29 @@ export async function readRange(gh: GitHub, repo: string, base: string, head: st
 const PAGE = 100
 const PAGES = 30
 
+/** Where a diff starts and ends. A pull request's also says how many files it changes: it lists them all. */
+export interface Heads {
+  ref: { repo: string; number?: number }
+  baseOid: string
+  headOid: string
+  changedFiles?: number
+}
+
 /** What reading a pull request's changes needs of it: its first answer has it all. */
 export type PullHeads = Pick<Pull, 'ref' | 'baseOid' | 'headOid' | 'changedFiles'>
 
 /**
  * The merge base and the changed files, with the repository's .gitattributes at the head, its own word on which files
- * are generated: one REST request for up to 300 files, then one per 100 more, beside one for the attributes.
+ * are generated: one REST request for up to 300 files, then, for a pull request, one per 100 more, beside one for the
+ * attributes.
  */
-export async function readChanges(
-  gh: GitHub,
-  pull: PullHeads,
-): Promise<{ changes: Changes; attributes: string | null }> {
-  const { repo, number } = pull.ref
-  const attributes = readTexts(gh, repo, [blobAt(pull.headOid, '.gitattributes')])
-  const compared = await readRange(gh, repo, pull.baseOid, pull.headOid)
+export async function readChanges(gh: GitHub, heads: Heads): Promise<{ changes: Changes; attributes: string | null }> {
+  const { repo, number } = heads.ref
+  const attributes = readTexts(gh, repo, [blobAt(heads.headOid, '.gitattributes')])
+  const compared = await readRange(gh, repo, heads.baseOid, heads.headOid)
   // A pull request lists all its files, when a comparison has only the first.
-  let changes: Changes = { ...compared, capped: false }
-  if (pull.changedFiles > compared.files.length) {
+  let changes: Changes = number === undefined ? compared : { ...compared, capped: false }
+  if (number !== undefined && (heads.changedFiles ?? 0) > compared.files.length) {
     const files: FileChange[] = []
     for (let page = 1; page <= PAGES; page++) {
       const batch = await gh.rest<RestFile[]>(`/repos/${repo}/pulls/${number}/files?per_page=${PAGE}&page=${page}`)

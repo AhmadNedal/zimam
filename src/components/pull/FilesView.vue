@@ -33,6 +33,7 @@ import {
   filesState,
   freshFile,
   pull,
+  subject,
   scope,
   setFileMode,
   shownFiles,
@@ -47,9 +48,11 @@ import { openKeys, phone } from '@/stores/ui'
 
 const { t } = useI18n()
 
-// GitHub's count of the files says how many there are, unless it's no more than the list: a push since made more.
+// GitHub's count of a pull request's files says how many there are, unless it's no more than the list: a push since
+// made more. Two branches compared have no count.
 const cappedNote = computed(() => {
-  const count = pull.value?.changedFiles ?? 0
+  if (!pull.value) return t('compare.capped')
+  const count = pull.value.changedFiles
   return count > totals.value.files + totals.value.left
     ? t('pull.capped', { n: formatNumber(count) })
     : t('pull.cappedMaybe')
@@ -307,7 +310,10 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
     >
       <ScopeCard v-if="scope" />
       <SinceVisit v-else @first="firstNew" />
-      <p v-if="!scope && filesCapped && pull" class="border-b border-default px-4 py-2 text-[12px] text-muted sm:px-6">
+      <p
+        v-if="!scope && filesCapped && subject"
+        class="border-b border-default px-4 py-2 text-[12px] text-muted sm:px-6"
+      >
         {{ cappedNote }}
       </p>
       <div v-if="filesState === 'failed'" class="px-6 py-16 text-center text-toned">{{ t('pull.changesFailed') }}</div>

@@ -1,4 +1,5 @@
-// The open pull request: what it is, what it changed, and what the reader saw of it before.
+// The open pull request, or two branches compared before there's one: what it is, what it changed, and what the reader
+// saw of it before.
 import { computed, shallowReactive, shallowRef, watch } from 'vue'
 
 import { seenKey } from '@/lib/cache'
@@ -11,17 +12,27 @@ import {
   readTexts,
   readVersions,
   sides,
-  type PullHeads,
   type Changes,
+  type Heads,
   type Content,
   type FileChange,
 } from '@/lib/changes'
-import { readCheckRuns, type CheckRuns } from '@/lib/checks'
+import { readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
+import { MissingBranch, readComparison, type Comparison } from '@/lib/compare'
 import { diffFiles, type FileDiff } from '@/lib/diff'
 import { generatedRules, generatedText } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
 import { isPost, readPull, type Commit, type Pull, type ReviewThread } from '@/lib/pull'
-import { refKey, sameRef, type IssueRef } from '@/lib/refs'
+import {
+  commitUrl,
+  compareKey,
+  isComplete,
+  refKey,
+  repoCommitUrl,
+  sameRef,
+  type CompareRef,
+  type IssueRef,
+} from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { BASE, changeKey, onAllChanges, readFile, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
 import type { FileMode, Item } from '@/types'
@@ -29,7 +40,7 @@ import type { FileMode, Item } from '@/types'
 import { client, itemRef, items, status } from './data'
 import { activeWorkspace, postShown, settings } from './settings'
 import { sharedRecord } from './shared'
-import { openPull, openPullKey, pullScope } from './view'
+import { openCompare, openPull, openPullKey, pullScope } from './view'
 
 // --- What the reader saw: visits, viewed files, and a pull request's own file mode ----------------------------------
 
@@ -64,17 +75,24 @@ const seenAll = sharedRecord<Seen>(
   },
 )
 
-// --- The session: one pull request, from opening it until another opens --------------------------------------------
+// --- The session: one pull request or comparison, from opening it until another opens --------------------------------
 
 /** What a read gives: the answer, still on its way (null), or not to be had. */
 type Read<T> = T | 'failed' | null
 
+/** What a page's diff is of: a pull request, or two branches compared. Both list commits and end at a head. */
+type Subject = Pull | Comparison
+const isPull = (subject: Subject): subject is Pull => 'number' in subject.ref
+
 interface Session {
-  ref: IssueRef
+  ref: IssueRef | CompareRef
+  /** What the reader saw of it is kept under this key. */
+  key: string
   /** The client of the workspace it opened in: every read goes through it. */
   gh: GitHub
-  pull: Read<Pull>
+  subject: Read<Subject>
   problem: string | null
+  missing: string | null
   /** The visit before this one, which the marks count from. Null on a first visit. */
   lastVisit: { at: number; head: string } | null
   runs: Read<CheckRuns>
@@ -125,12 +143,14 @@ interface Session {
 
 const ALL = 'all'
 
-function newSession(ref: IssueRef, gh: GitHub): Session {
+function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
   return shallowReactive({
     ref,
+    key: 'number' in ref ? refKey(ref) : compareKey(ref),
     gh,
-    pull: null,
+    subject: null,
     problem: null,
+    missing: null,
     lastVisit: null,
     runs: null,
     changes: shallowReactive(new Map()),
@@ -157,63 +177,108 @@ function newSession(ref: IssueRef, gh: GitHub): Session {
 
 const session = shallowRef<Session | null>(null)
 
-// The visit before this session's first look at each pull request. Reading one again in the session, or reloading the
-// workspace, keeps counting from there.
+// The visit before this session's first look at each pull request or comparison. Reading one again in the session, or
+// reloading the workspace, keeps counting from there.
 const sessionVisits = new Map<string, { at: number; head: string } | null>()
 
+/**
+ * Reads what a session is of, telling `onHeads` where its diff starts and ends as soon as that's known: from a pull
+ * request's first answer, before a long one's other pages. Two branches compared where the head has nothing the base
+ * hasn't have no diff.
+ */
+async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise<Subject> {
+  if ('number' in s.ref) return readPull(s.gh, s.ref, onHeads)
+  const comparison = await readComparison(s.gh, s.ref)
+  if (comparison.ahead) onHeads(comparison)
+  return comparison
+}
+
 // Every step writes into the session it started in: once another pull request opens, nothing reads that one again.
-async function open(ref: IssueRef, gh: GitHub) {
+async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   const s = newSession(ref, gh)
   session.value = s
-  s.listed = statusOf(listCopy(ref))
+  if ('number' in ref) s.listed = statusOf(listCopy(ref))
   s.readAt = Date.now()
-  let pull: Pull
+  let subject: Subject
   try {
-    // What the pull request changed is read as soon as its first answer says where it starts and ends.
-    pull = await readPull(gh, ref, (heads) => void changesOf(s, heads, null))
+    // What it changed is read as soon as its first answer says where it starts and ends.
+    subject = await readSubject(s, (heads) => void changesOf(s, heads, null))
   } catch (error) {
     s.problem = error instanceof Error ? error.message : 'failed'
-    s.pull = 'failed'
+    s.missing = error instanceof MissingBranch ? error.branch : null
+    s.subject = 'failed'
     return
   }
   if (session.value !== s) return
-  const key = refKey(ref)
-  const before = seenAll[key]
-  if (!sessionVisits.has(key)) sessionVisits.set(key, before ? { at: before.at, head: before.head } : null)
-  s.lastVisit = sessionVisits.get(key) ?? null
-  recordVisit(s, pull)
-  s.pull = pull
-  readRuns(s, pull)
-  // What the address shows first, then the whole pull request, which the marks since the last visit count in, then
-  // what the commits list needs for its ticks, where the reader ticks commits.
-  if (scope.value) void changesOf(s, pull, scope.value)
+  if (isPull(subject)) adoptComparison(subject)
+  const before = seenAll[s.key]
+  if (!sessionVisits.has(s.key)) sessionVisits.set(s.key, before ? { at: before.at, head: before.head } : null)
+  s.lastVisit = sessionVisits.get(s.key) ?? null
+  recordVisit(s, subject)
+  s.subject = subject
+  if (!hasDiff(subject)) return
+  readRuns(s, subject)
+  // What the address shows first, then all the changes, which the marks since the last visit count in, then what the
+  // commits list needs for its ticks, where the reader ticks commits.
+  if (scope.value) void changesOf(s, subject, scope.value)
   const onCommits = ticksCommits(s)
-  void readWhole(s, pull).then(() => {
-    if (onCommits) void readCommits(s, pull)
+  void readWhole(s, subject).then(() => {
+    if (onCommits) void readCommits(s, subject)
   })
 }
 
+/** Whether there's a diff to read: a pull request always has one, two branches compared only with commits apart. */
+const hasDiff = (subject: Subject) => isPull(subject) || subject.ahead > 0
+
+/** The comparison a pull request opened from its branches would have been, before it was opened. */
+function comparedAs(pull: Pull) {
+  const head = pull.cross && pull.headOwner ? `${pull.headOwner}:${pull.head}` : pull.head
+  return compareKey({ repo: pull.ref.repo, base: pull.base, head })
+}
+
+/**
+ * A pull request takes what the reader saw of its branches compared before it was opened: the ticks, and on its first
+ * visit that visit too, which its marks then count from, and the file mode. A tick on all the changes starts at the
+ * base, so only the comparison with the pull request's own base gives its ticks. Its record goes, so they aren't taken
+ * again after the reader unticks them here.
+ */
+function adoptComparison(pull: Pull) {
+  const from = comparedAs(pull)
+  const compared = seenAll[from]
+  if (!compared) return
+  const key = refKey(pull.ref)
+  const own = seenAll[key]
+  seenAll[key] = own
+    ? {
+        ...own,
+        ticked: { ...compared.ticked, ...own.ticked },
+        unticked: { ...compared.unticked, ...own.unticked },
+      }
+    : compared
+  delete seenAll[from]
+}
+
 // The visit the next one counts from.
-function recordVisit(s: Session, pull: Pull) {
-  const key = refKey(s.ref)
-  const before = seenAll[key]
-  seenAll[key] = {
+function recordVisit(s: Session, subject: Subject) {
+  const before = seenAll[s.key]
+  seenAll[s.key] = {
     ...before,
     ticked: before?.ticked ?? {},
     unticked: before?.unticked ?? {},
     at: Date.now(),
-    head: pull.headOid,
+    head: subject.headOid,
   }
 }
 
 // The checks of the head read last.
-function readRuns(s: Session, pull: Pull) {
+function readRuns(s: Session, subject: Subject) {
   const asked = ++s.runsAsked
-  if (!pull.checks) {
+  if (!subject.checks) {
     s.runs = null
     return
   }
-  readCheckRuns(s.gh, pull).then(
+  const read = isPull(subject) ? readCheckRuns(s.gh, subject) : readCommitRuns(s.gh, subject.ref.repo, subject.headOid)
+  read.then(
     (found) => {
       if (asked === s.runsAsked) s.runs = found
     },
@@ -225,24 +290,28 @@ function readRuns(s: Session, pull: Pull) {
 
 // Whether the reader ticked files in a run of commits, which the commits list's ticks need read.
 const ticksCommits = (s: Session) =>
-  !Object.values(seenAll[refKey(s.ref)]?.ticked ?? {})
+  !Object.values(seenAll[s.key]?.ticked ?? {})
     .flat()
     .every(onAllChanges)
 
+/** The pull request the page shows, or the two branches it compares once both are named. */
+const opened = () => openPull.value ?? (isComplete(openCompare.value) ? { ...openCompare.value } : null)
+
 export function reloadPull() {
-  return openPull.value && client.value ? open(openPull.value, client.value) : Promise.resolve()
+  const ref = opened()
+  return ref && client.value ? open(ref, client.value) : Promise.resolve()
 }
 
 /**
- * Reads the open pull request again, as GitHub has it now, without starting over: what's on screen stays until the new
- * answer is in. When its head or base moved, what it changed is read again before the page takes the new answer, so
- * the diff never shows one head's files at another's. So is what it changed when that couldn't be read last time, and
- * the commits shown. Asked again while it reads, it reads once more after.
+ * Reads the open pull request or comparison again, as GitHub has it now, without starting over: what's on screen stays
+ * until the new answer is in. When its head or base moved, what it changed is read again before the page takes the new
+ * answer, so the diff never shows one head's files at another's. So is what it changed when that couldn't be read last
+ * time, and the commits shown. Asked again while it reads, it reads once more after.
  */
 export async function refreshPull(): Promise<boolean> {
   const s = session.value
-  if (!s || s.pull === null) return false
-  if (s.pull === 'failed') {
+  if (!s || s.subject === null) return false
+  if (s.subject === 'failed') {
     await reloadPull()
     return true
   }
@@ -255,14 +324,14 @@ async function readAgain(s: Session): Promise<boolean> {
   try {
     while (s.refreshAgain && session.value === s) {
       s.refreshAgain = false
-      if (s.pull === null || s.pull === 'failed') return false
-      const before: Pull = s.pull
+      if (s.subject === null || s.subject === 'failed') return false
+      const before: Subject = s.subject
       const listed = statusOf(copy.value)
       const readAt = Date.now()
       const heads: { moved: boolean; read?: Promise<{ changes: Changes; attributes: string | null } | null> } = {
         moved: false,
       }
-      const next = await readPull(s.gh, s.ref, (found) => {
+      const next = await readSubject(s, (found) => {
         heads.moved = found.headOid !== before.headOid || found.baseOid !== before.baseOid
         if (heads.moved || s.changes.get(ALL) === 'failed') heads.read = readChanges(s.gh, found).catch(() => null)
       })
@@ -278,10 +347,14 @@ async function readAgain(s: Session): Promise<boolean> {
       }
       // A tab out of sight reads it again for when it's back, which isn't a visit.
       if (inSight()) recordVisit(s, next)
-      s.pull = next
-      s.listed = listedAfter(listed, s.listed, next)
+      // Branches that drew apart have a diff now, read whole.
+      const diffNow = hasDiff(next) && !hasDiff(before)
+      s.subject = next
+      if (isPull(next)) s.listed = listedAfter(listed, s.listed, next)
       s.readAt = readAt
+      if (!hasDiff(next)) continue
       readRuns(s, next)
+      if (diffNow) void readWhole(s, next)
       const run = scope.value
       if (run && s.changes.get(run.key) === 'failed') void changesOf(s, next, run)
       // New commits need their changes read for the commits list's ticks too.
@@ -299,15 +372,15 @@ async function readAgain(s: Session): Promise<boolean> {
   }
 }
 
-/** What a run of commits changed, or the whole pull request (null): null when it can't be read. */
-function changesOf(s: Session, pull: PullHeads, run: Scope | null): Promise<Changes | null> {
+/** What a run of commits changed, or all the changes (null): null when it can't be read. */
+function changesOf(s: Session, heads: Heads, run: Scope | null): Promise<Changes | null> {
   const key = keyOf(run)
   let read = s.reads.get(key)
   if (!read) {
     s.changes.set(key, null)
     const asked: Promise<{ changes: Changes; attributes?: string | null }> = run
-      ? readRange(s.gh, pull.ref.repo, run.base, run.head).then((changes) => ({ changes }))
-      : readChanges(s.gh, pull)
+      ? readRange(s.gh, heads.ref.repo, run.base, run.head).then((changes) => ({ changes }))
+      : readChanges(s.gh, heads)
     // A read whose place a newer one took, as a refresh after a push does, leaves the page alone and gives nothing.
     const current: Promise<Changes | null> = asked.then(
       ({ changes, attributes }) => {
@@ -329,10 +402,10 @@ function changesOf(s: Session, pull: PullHeads, run: Scope | null): Promise<Chan
   return read
 }
 
-/** Reads what the whole pull request changed, then its files' texts. */
-async function readWhole(s: Session, pull: Pull) {
-  const found = await changesOf(s, pull, null)
-  if (found) await readTextsOf(s, pull, toFiles(s, found, pull.headOid), null)
+/** Reads all the changes, then their files' texts. */
+async function readWhole(s: Session, subject: Subject) {
+  const found = await changesOf(s, subject, null)
+  if (found) await readTextsOf(s, toFiles(s, found, subject.headOid), null)
 }
 
 /** A file's new side as a mark of generated text goes by: its path, and its blob, whatever commit it's read at. */
@@ -346,10 +419,9 @@ const markOf = (file: { path: string; blob: string }) => `${file.blob} ${file.pa
  * Reads the texts of the files a run's diff shows, or all the changes': each file's two sides, and in all the changes
  * its copy from the last visit, together, so the top of the page fills first.
  */
-function readTextsOf(s: Session, pull: Pull, files: PullFile[], run: Scope | null) {
+function readTextsOf(s: Session, files: PullFile[], run: Scope | null) {
   return readTextsInto(
     s,
-    pull,
     files.flatMap((file) => [
       { at: file.oldAt },
       { at: file.newAt, side: { path: file.path, mark: markOf(file) } },
@@ -362,7 +434,7 @@ function readTextsOf(s: Session, pull: Pull, files: PullFile[], run: Scope | nul
  * Reads the texts not asked for yet: a small first read, so the top of the page fills first, then the rest side by
  * side. A read that fails leaves its own files unreadable, not the whole diff. A file's new side may mark it generated.
  */
-async function readTextsInto(s: Session, pull: Pull, wanted: { at: string | null; side?: NewSide }[]) {
+async function readTextsInto(s: Session, wanted: { at: string | null; side?: NewSide }[]) {
   // A file's new side may have been read already, as another diff's old side.
   for (const { at, side } of wanted)
     if (at && side && !s.newSides.has(at)) {
@@ -379,7 +451,7 @@ async function readTextsInto(s: Session, pull: Pull, wanted: { at: string | null
     reads.map(async (read) => {
       const answers = await readTexts(
         s.gh,
-        pull.ref.repo,
+        s.ref.repo,
         read.map((each) => each.at),
       )
       read.forEach(({ at }, index) => {
@@ -404,27 +476,44 @@ function markGenerated(s: Session, at: string) {
  * time, then the versions without their texts. Commits GitHub listed only some files of never read viewed whole. Stops
  * once another pull request opens.
  */
-async function readCommits(s: Session, pull: Pull) {
+async function readCommits(s: Session, subject: Subject) {
   if (s.commitsRead) return
   s.commitsRead = true
   const firsts: string[] = []
   const coming = (at: string) => s.asked.has(at) && !s.texts.has(at)
-  for (const run of pull.commits.flatMap((_, index) => runOf(pull.commits, index, index) ?? [])) {
+  for (const run of subject.commits.flatMap((_, index) => runOf(subject.commits, index, index) ?? [])) {
     if (session.value !== s) return
-    const found = await changesOf(s, pull, run)
+    const found = await changesOf(s, subject, run)
     for (const file of found && !found.capped ? toFiles(s, found, run.head) : [])
       if (file.oldAt && !s.versions.has(file.oldAt) && !coming(file.oldAt)) firsts.push(file.oldAt)
   }
   if (session.value !== s) return
-  for (const [at, version] of await readVersions(s.gh, pull.ref.repo, firsts)) s.versions.set(at, version)
+  for (const [at, version] of await readVersions(s.gh, s.ref.repo, firsts)) s.versions.set(at, version)
 }
 
 // What the open session holds, as what's on screen reads it.
 const current = <T>(read: (s: Session) => T, otherwise: T) =>
   computed(() => (session.value ? read(session.value) : otherwise))
 
-export const pull = current((s) => (s.pull === 'failed' ? null : s.pull), null)
+/** The open pull request, or the two branches compared: what the diff, the commits and the checks are of. */
+export const subject = current((s) => (s.subject === 'failed' ? null : s.subject), null)
+export const pull = computed(() => (subject.value && isPull(subject.value) ? subject.value : null))
+export const comparison = computed(() => (subject.value && !isPull(subject.value) ? subject.value : null))
 export const problem = current((s) => s.problem, null)
+/** The branch a comparison can't find, when that's why it can't be read. */
+export const missingBranch = current((s) => s.missing, null)
+
+/** A commit on GitHub: in its pull request, or on its own. */
+export function commitLink(oid: string) {
+  const ref = session.value?.ref
+  if (!ref) return '#'
+  return 'number' in ref ? commitUrl(ref, oid) : repoCommitUrl(ref.repo, oid)
+}
+
+/** Whose commits the commits list needn't name: the pull request's author, or whoever made a branch's last commit. */
+export const owner = computed(() =>
+  pull.value ? (pull.value.post.author?.login ?? null) : (comparison.value?.commits.at(-1)?.author.login ?? null),
+)
 /** Every check on the last commit, once here, and whether they're on their way or couldn't be read. */
 export const runs = current((s) => (s.runs === 'failed' ? null : s.runs), null)
 export const runsState = current((s) => (s.runs === 'failed' ? 'failed' : s.runs ? 'ready' : 'loading'), 'loading')
@@ -478,8 +567,8 @@ function comparePaths(a: string, b: string): number {
 function filesOf(run: Scope | null): Read<PullFile[]> {
   const s = session.value
   const found = s?.changes.get(keyOf(run))
-  if (!s || !pull.value || !found) return null
-  return found === 'failed' ? 'failed' : toFiles(s, found, run?.head ?? pull.value.headOid)
+  if (!s || !subject.value || !found) return null
+  return found === 'failed' ? 'failed' : toFiles(s, found, run?.head ?? subject.value.headOid)
 }
 
 /** Every file the pull request changes, whatever commits the diff shows. */
@@ -503,7 +592,7 @@ export interface Scope {
 /** The commits the diff shows, as the address names them. Null for all the changes, or for commits it can't find. */
 export const scope = computed<Scope | null>(() => {
   const named = pullScope.value
-  const commits = pull.value?.commits ?? []
+  const commits = subject.value?.commits ?? []
   if (!named || !commits.length) return null
   const at = (sha: string) => commits.findIndex((commit) => commit.oid.startsWith(sha))
   let from: number
@@ -533,7 +622,7 @@ function runOf(commits: Commit[], from: number, to: number): Scope | null {
 
 /** Shows a run of commits, from the `from`th to the `to`th, or one alone. All of them shows all the changes. */
 export function showCommits(from: number, to = from) {
-  const commits = pull.value?.commits ?? []
+  const commits = subject.value?.commits ?? []
   const [first, last] = from <= to ? [from, to] : [to, from]
   if (!commits[first] || !commits[last]) return
   const base = baseOf(commits, first)
@@ -546,7 +635,7 @@ export function showAllChanges() {
 
 /** The commits `[` and `]` show: the one before or after those shown, alone. From all the changes, the first. */
 export const commitSteps = computed(() => {
-  const count = pull.value?.commits.length ?? 0
+  const count = subject.value?.commits.length ?? 0
   const shown = scope.value
   const previous = shown ? shown.from - 1 : -1
   const next = shown ? shown.to + 1 : 0
@@ -563,11 +652,11 @@ const files = computed(() => filesOf(scope.value))
 // The diff shown reads its files' texts once its files are known, whoever read them.
 watch(scope, (run) => {
   const s = session.value
-  if (s && pull.value) void changesOf(s, pull.value, run)
+  if (s && subject.value) void changesOf(s, subject.value, run)
 })
 watch(files, (found) => {
   const s = session.value
-  if (s && pull.value && Array.isArray(found)) void readTextsOf(s, pull.value, found, scope.value)
+  if (s && Array.isArray(found)) void readTextsOf(s, found, scope.value)
 })
 export const filesState = computed(() => (files.value === 'failed' ? 'failed' : files.value ? 'ready' : 'loading'))
 /** Whether GitHub listed only the first files a run of commits changed, or the whole pull request (null). */
@@ -644,7 +733,7 @@ const marking = computed(() => !!lastVisit.value && !scope.value)
 /** A file as it was at the last visit, when that visit saw an earlier head than now. */
 function visitedAt(s: Session, file: { path: string }): string | null {
   const head = s.lastVisit?.head
-  const now = s.pull && s.pull !== 'failed' ? s.pull.headOid : null
+  const now = s.subject && s.subject !== 'failed' ? s.subject.headOid : null
   return head && head !== now ? blobAt(head, file.path) : null
 }
 
@@ -680,7 +769,7 @@ export const isFresh = (time: string) => markTime.value !== null && Date.parse(t
  * may be past the commits listed, which are a long pull request's first 100, those newer than the visit.
  */
 const freshCommits = computed(() => {
-  const read = pull.value
+  const read = subject.value
   const head = lastVisit.value?.head
   if (!read || !head) return new Set<string>()
   const { commits } = read
@@ -693,13 +782,13 @@ export const freshCommit = (commit: Commit) => freshCommits.value.has(commit.oid
 /** Where the new commits start, when some came since the last visit and not all of them. */
 export const firstFreshCommit = computed(() => {
   const count = freshCommits.value.size
-  const total = pull.value?.commits.length ?? 0
+  const total = subject.value?.commits.length ?? 0
   return count && count < total ? total - count : null
 })
 
 /** What's new since the last visit: commits, comments (replies in threads too), and files. Null on a first visit. */
 export const freshCounts = computed(() => {
-  if (!pull.value || markTime.value === null) return null
+  if (!subject.value || markTime.value === null) return null
   const talk = shownEntries.value.filter((entry) => isPost(entry) && isFresh(entry.at))
   const replies = shownThreads.value
     .flatMap((thread) => thread.comments.slice(1))
@@ -803,7 +892,7 @@ export function setViewed(picked: PullFile[], on: boolean) {
     keep(seen.ticked, file.path, next.ticked)
     keep(seen.unticked, file.path, next.unticked)
   }
-  if (on && run && pull.value) void readCommits(s, pull.value)
+  if (on && run && subject.value) void readCommits(s, subject.value)
 }
 
 /** Unticks files of the diff shown when they're all viewed, and ticks them otherwise. */
@@ -836,7 +925,7 @@ function viewedThrough(run: Scope | null) {
 
 /** Whether all the changes are viewed, and the commits viewed whole, of those whose changes are read. */
 export const viewedWhole = computed(() => {
-  const commits = pull.value?.commits ?? []
+  const commits = subject.value?.commits ?? []
   const done = commits.filter((_, index) => {
     const run = runOf(commits, index, index)
     return !!run && viewedThrough(run)
@@ -1005,11 +1094,20 @@ function catchUp() {
 watch([behindBy, () => status.value.syncedAt], catchUp)
 globalThis.document?.addEventListener('visibilitychange', catchUp)
 
-// Opens the pull request the address names, once a workspace can read it.
+// Two branches compared have no list to say they moved: they're read again as their tab comes back in sight, as after
+// opening their pull request on GitHub, at most once a minute.
+const AGAIN_AFTER = 60_000
+globalThis.document?.addEventListener('visibilitychange', () => {
+  const s = session.value
+  if (s && !('number' in s.ref) && inSight() && Date.now() - s.readAt > AGAIN_AFTER) void refreshPull()
+})
+
+// Opens the pull request or the comparison the address names, once a workspace can read it.
 watch(
   [openPullKey, client],
   () => {
-    if (openPull.value && client.value) void open(openPull.value, client.value)
+    const ref = opened()
+    if (ref && client.value) void open(ref, client.value)
     else session.value = null
   },
   { immediate: true },

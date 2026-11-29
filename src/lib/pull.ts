@@ -12,6 +12,8 @@ const AUTHOR = `author { ${AUTHOR_FIELDS} }`
 const REVIEWER = `requestedReviewer { kind: __typename ... on User { login avatarUrl(size: 64) } ... on Team { name slug organization { login } avatarUrl(size: 64) } ... on Bot { login avatarUrl(size: 64) } ... on Mannequin { login avatarUrl(size: 64) } }`
 const COMMIT =
   'oid abbreviatedOid messageHeadline committedDate author { name avatarUrl(size: 64) user { login } } statusCheckRollup { state }'
+/** A commit as a list of commits reads it, with its whole message and the commit it follows. */
+export const LISTED_COMMIT = `${COMMIT} messageBody parents(first: 1) { nodes { oid } }`
 
 /** How an event in the conversation became an entry, with who did it and when. */
 type Base = { id: string; at: string; actor: Author | null }
@@ -117,7 +119,7 @@ const PULL = `
         ${ASSIGNEES}
         reviewRequests(first: 20) { nodes { ${REVIEWER} } }
         latestOpinionatedReviews(first: 20) { nodes { state submittedAt ${AUTHOR} } }
-        commits(first: 100) { totalCount nodes { commit { ${COMMIT} messageBody parents(first: 1) { nodes { oid } } } } }
+        commits(first: 100) { totalCount nodes { commit { ${LISTED_COMMIT} } } }
         lastCommit: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         ${page('files', false)}
         ${page('timelineItems', false)}
@@ -277,7 +279,7 @@ function splitMessage(headline: string, body: string): { headline: string; body:
   return { headline: headline.slice(0, -1) + rest, body: more.join('\n').trim() }
 }
 
-function toCommit(raw: Raw): Commit {
+export function toCommit(raw: Raw): Commit {
   const message = splitMessage(raw.messageHeadline, raw.messageBody?.trim() ?? '')
   return {
     oid: raw.oid,

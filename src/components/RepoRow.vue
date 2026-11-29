@@ -14,14 +14,14 @@ const LOOKS: Record<Count, { icon?: string; tone: string; width: string }> = {
 
 /**
  * The repositories page's columns, in order, shared by its header and its rows. The header names each, and sorts by it
- * where that means something. The last holds the pin and the link.
+ * where that means something. The last holds the pin, the way to compare branches, and the link.
  */
 export const REPO_COLUMNS: { key: string; width: string; sort?: RepoSort; start?: boolean; named?: false }[] = [
   { key: 'name', width: 'minmax(0,1fr)', sort: 'name', start: true },
   { key: 'opened', width: `${BARS_WIDTH}px`, start: true },
   ...COUNT_KEYS.map((key) => ({ key, width: LOOKS[key].width, sort: key })),
   { key: 'activity', width: '6rem', sort: 'activity' },
-  { key: 'actions', width: '3.25rem', named: false },
+  { key: 'actions', width: '4.75rem', named: false },
 ]
 // The page sets the widths for its header and rows. Below this width the rows stack instead.
 export const REPO_GRID = '@4xl:grid @4xl:grid-cols-(--repo-columns) @4xl:gap-x-3'
@@ -43,7 +43,7 @@ import { formatNumber, fullDate, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
 import { displayRepo } from '@/stores/data'
 import { isPinned, togglePin } from '@/stores/repos'
-import { itemsLink, showItems } from '@/stores/view'
+import { itemsLink, showCompare, showItems } from '@/stores/view'
 
 // `wide`: whether the page is wide enough for a column each, which draws only that layout's parts. See ReposPage.
 const props = defineProps<{ row: RepoRow; wide: boolean }>()
@@ -90,9 +90,10 @@ const label = (count: Shown) =>
   `${t(`repos.columns.${count.key}`)}: ${count.loading ? t('repos.loading') : formatNumber(count.count)}`
 const LINK = 'rounded-sm hover:underline focus-ring'
 
-// The pin and the link to GitHub sit by the name on narrow screens, and in a column of their own on wide ones. They show
-// on hover, and always on a touch screen, but a pinned repository's pin always shows. Its handle sits with them on
-// narrow screens, away from the edge, where a swipe would go back a page, and at the start of the row on wide ones.
+// The pin, the way to compare branches and the link to GitHub sit by the name on narrow screens, and in a column of
+// their own on wide ones. They show on hover, and always on a touch screen, but a pinned repository's pin always shows.
+// Its handle sits with them on narrow screens, away from the edge, where a swipe would go back a page, and at the start
+// of the row on wide ones.
 const BUTTON = { color: 'neutral', variant: 'ghost', size: 'xs' } as const
 const pin = computed(() => ({
   ...BUTTON,
@@ -112,6 +113,14 @@ const handle = computed(() => ({
     event.preventDefault()
     emit('step', by)
   },
+}))
+const compare = computed(() => ({
+  ...BUTTON,
+  icon: 'i-octicon-git-compare-16',
+  class: 'reveal',
+  'aria-label': t('compare.label', { name: repo.value.fullName }),
+  ui: { leadingIcon: 'text-muted' },
+  onClick: () => showCompare({ repo: repo.value.fullName, base: null, head: null }),
 }))
 const link = computed(() => ({
   ...BUTTON,
@@ -166,6 +175,7 @@ const link = computed(() => ({
             :ui="{ leadingIcon: 'text-muted' }"
           />
           <component :is="tip" :text="pinned ? t('repos.unpin') : t('repos.pin')"><UButton v-bind="pin" /></component>
+          <component :is="tip" :text="t('compare.title')"><UButton v-bind="compare" /></component>
           <UButton v-bind="link" />
         </div>
       </div>
@@ -252,6 +262,7 @@ const link = computed(() => ({
       <span v-else class="hidden @4xl:block" />
       <div class="hidden items-center gap-0.5 justify-self-end @4xl:flex">
         <component :is="tip" :text="pinned ? t('repos.unpin') : t('repos.pin')"><UButton v-bind="pin" /></component>
+        <component :is="tip" :text="t('compare.title')"><UButton v-bind="compare" /></component>
         <UButton v-bind="link" />
       </div>
     </template>

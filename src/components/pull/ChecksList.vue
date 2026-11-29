@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Every check on the pull request's last commit, grouped by how it ended, the ones that need a look first.
+// Every check on the last commit of the pull request, or of the branch compared, grouped by how it ended, the ones that need a look first.
 // Each opens its log on GitHub.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -8,7 +8,7 @@ import CheckRow from '@/components/CheckRow.vue'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import { groupRuns } from '@/lib/checks'
 import { formatNumber } from '@/locale'
-import { pull, runs, runsState } from '@/stores/pull'
+import { runs, runsState, subject } from '@/stores/pull'
 
 const { t } = useI18n()
 const more = computed(() => (runs.value ? runs.value.total - runs.value.runs.length : 0))
@@ -17,12 +17,12 @@ const more = computed(() => (runs.value ? runs.value.total - runs.value.runs.len
 <template>
   <div class="pb-6 text-[13px]">
     <SkeletonLines
-      v-if="!pull || (pull.checks && runsState === 'loading')"
+      v-if="!subject || (subject.checks && runsState === 'loading')"
       :lines="6"
       :label="t('checks.loading')"
       class="p-4"
     />
-    <p v-else-if="!pull.checks" class="p-4 text-muted">{{ t('checks.none') }}</p>
+    <p v-else-if="!subject.checks" class="p-4 text-muted">{{ t('checks.none') }}</p>
     <p v-else-if="runsState === 'failed'" class="p-4 text-muted">{{ t('checks.failed') }}</p>
     <template v-else-if="runs">
       <section v-for="group in groupRuns(runs.runs)" :key="group.state" class="pt-4">

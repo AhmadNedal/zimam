@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest'
 
-import { blobUrl, changedFileUrl, formatRef, parsePullPath, parseRef, pullPath, sameRef } from '@/lib/refs'
+import {
+  blobUrl,
+  changedFileUrl,
+  compareKey,
+  comparePath,
+  compareUrl,
+  formatRef,
+  newPullUrl,
+  parseCompareLink,
+  parseComparePath,
+  parsePullPath,
+  parseRef,
+  pullPath,
+  sameRef,
+  splitHead,
+} from '@/lib/refs'
 
 describe('issue references', () => {
   it('reads and writes them the way GitHub writes them', () => {
@@ -82,5 +97,72 @@ describe('files on GitHub', () => {
     expect(changedFileUrl('acme/web', { ...file, path: 'new.ts', oldPath: 'old.ts', status: 'renamed' })).toBe(
       'https://github.com/acme/web/blob/head/new.ts',
     )
+  })
+})
+
+describe('compare pages', () => {
+  it('read GitHub’s addresses: the base, then the head, which can have slashes and be a fork’s', () => {
+    expect(parseComparePath('/nuxt/nuxt/compare')).toEqual({ repo: 'nuxt/nuxt', base: null, head: null })
+    expect(parseComparePath('/nuxt/nuxt/compare/feat/router')).toEqual({
+      repo: 'nuxt/nuxt',
+      base: null,
+      head: 'feat/router',
+    })
+    expect(parseComparePath('/nuxt/nuxt/compare/main...feat/router/')).toEqual({
+      repo: 'nuxt/nuxt',
+      base: 'main',
+      head: 'feat/router',
+    })
+    expect(parseComparePath('/nuxt/nuxt/compare/main...onmax:docs/glossary')?.head).toBe('onmax:docs/glossary')
+    expect(parseComparePath('/acme/web/compare/main...fix%23hash%20me')?.head).toBe('fix#hash me')
+  })
+
+  it('refuse two-dot comparisons, empty names, and names an address can’t hold', () => {
+    for (const path of [
+      '/a/b/compare/main..feat',
+      '/a/b/compare/...feat',
+      '/a/b/compare/main...',
+      '/a/b/compare/%E0%A4',
+    ])
+      expect(parseComparePath(path)).toBeNull()
+  })
+
+  it('write back what they read, escaping only what an address can’t hold', () => {
+    for (const path of [
+      '/nuxt/nuxt/compare',
+      '/nuxt/nuxt/compare/feat/router',
+      '/nuxt/nuxt/compare/main...onmax:docs/glossary',
+    ])
+      expect(comparePath(parseComparePath(path)!)).toBe(path)
+    expect(comparePath({ repo: 'acme/web', base: 'main', head: 'fix#hash me' })).toBe(
+      '/acme/web/compare/main...fix%23hash%20me',
+    )
+    // A base alone isn't GitHub's to write: the head comes first.
+    expect(comparePath({ repo: 'acme/web', base: 'main', head: null })).toBe('/acme/web/compare')
+  })
+
+  it('come from a pasted link, GitHub’s or Zimam’s, and from no other site', () => {
+    const named = { repo: 'nuxt/nuxt', base: 'main', head: 'feat/router' }
+    expect(parseCompareLink(' https://github.com/nuxt/nuxt/compare/main...feat/router?expand=1 ')).toEqual(named)
+    expect(parseCompareLink(`${location.origin}/nuxt/nuxt/compare/main...feat/router?w=ws1`)).toEqual(named)
+    expect(parseCompareLink('https://gitlab.com/nuxt/nuxt/compare/main...feat/router')).toBeNull()
+    expect(parseCompareLink('https://github.com/nuxt/nuxt/pull/1')).toBeNull()
+    expect(parseCompareLink('main...feat')).toBeNull()
+  })
+
+  it('link to GitHub’s compare page, and its form for a new pull request', () => {
+    const ref = { repo: 'nuxt/nuxt', base: 'main', head: 'onmax:docs/glossary' }
+    expect(compareUrl(ref)).toBe('https://github.com/nuxt/nuxt/compare/main...onmax:docs/glossary')
+    expect(newPullUrl(ref)).toBe('https://github.com/nuxt/nuxt/compare/main...onmax:docs/glossary?expand=1')
+  })
+
+  it('tell comparisons apart by their branches’ case, not their names’ or owners’', () => {
+    const key = compareKey({ repo: 'Nuxt/Nuxt', base: 'main', head: 'Feat' })
+    expect(compareKey({ repo: 'nuxt/nuxt', base: 'main', head: 'NUXT:Feat' })).toBe(key)
+    expect(compareKey({ repo: 'nuxt/nuxt', base: 'main', head: 'feat' })).not.toBe(key)
+    expect(compareKey({ repo: 'nuxt/nuxt', base: 'main', head: 'OnMax:Feat' })).toBe(
+      'nuxt/nuxt/compare/main...onmax:Feat',
+    )
+    expect(splitHead('nuxt/nuxt', 'onmax:docs/glossary')).toEqual({ owner: 'onmax', branch: 'docs/glossary' })
   })
 })
