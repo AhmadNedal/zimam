@@ -57,35 +57,34 @@ useMain(page)
     </div>
     <div ref="page" class="enter min-h-0 flex-1 overflow-y-auto focus:outline-none" tabindex="-1">
       <div class="mx-auto flex max-w-xl flex-col items-center gap-3 px-6 py-16 text-center">
-        <UIcon name="i-octicon-git-compare-16" class="size-6 text-muted" />
         <template v-if="state === 'choose'">
-          <h1 class="text-lg font-medium text-highlighted">{{ t('compare.title') }}</h1>
-          <p class="text-toned">
+          <h1 class="text-lg font-medium text-balance text-highlighted">{{ t('compare.title') }}</h1>
+          <p class="text-balance text-toned">
             {{ t('compare.chooseHelp', { base: openCompare?.base ?? t('compare.defaultBranch') }) }}
           </p>
         </template>
         <template v-else-if="state === 'missing'">
-          <h1 class="text-lg font-medium text-highlighted">
+          <h1 class="text-lg font-medium text-balance text-highlighted">
             {{ t('compare.missing', { name: missingBranch, repo: openCompare?.repo }) }}
           </h1>
-          <p class="text-toned">{{ t('compare.missingHelp') }}</p>
+          <p class="text-balance text-toned">{{ t('compare.missingHelp') }}</p>
         </template>
         <template v-else-if="state === 'failed'">
-          <h1 class="text-lg font-medium text-highlighted">{{ t('compare.failed') }}</h1>
+          <h1 class="text-lg font-medium text-balance text-highlighted">{{ t('compare.failed') }}</h1>
           <p class="font-mono text-[12px] text-muted">{{ problem }}</p>
           <UButton color="neutral" variant="outline" :label="t('sync.retry')" @click="reloadPull" />
         </template>
         <template v-else-if="state === 'same' && comparison">
-          <h1 class="text-lg font-medium text-highlighted">
+          <h1 class="text-lg font-medium text-balance text-highlighted">
             {{ t('compare.same', { base: comparison.ref.base, head: comparison.ref.head }) }}
           </h1>
-          <p class="text-toned">{{ t('compare.sameHelp') }}</p>
+          <p class="text-balance text-toned">{{ t('compare.sameHelp') }}</p>
         </template>
         <template v-else-if="state === 'behind' && comparison">
-          <h1 class="text-lg font-medium text-highlighted">
+          <h1 class="text-lg font-medium text-balance text-highlighted">
             {{ t('compare.behindAll', { base: comparison.ref.base, head: comparison.ref.head }) }}
           </h1>
-          <p class="text-toned">
+          <p class="text-balance text-toned">
             {{
               t(
                 'compare.behindHelp',

@@ -679,7 +679,6 @@
     "withoutGenerated": "Without generated files | Without the generated file | Without {n} generated files",
     "openPull": "Open pull request",
     "reviewPull": "Review #{n}",
-    "pullOpen": "{ref} is open",
     "noPull": "No pull request yet",
     "capped": "GitHub lists only the first 300 files of a comparison."
   }

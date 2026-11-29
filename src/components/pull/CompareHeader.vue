@@ -9,11 +9,11 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import LineCounts from '@/components/LineCounts.vue'
-import { CHECK_LOOKS } from '@/components/looks'
+import { CHECK_LOOKS, PULL_LOOKS } from '@/components/looks'
 import ComparePickers from '@/components/pull/ComparePickers.vue'
 import FoldingHeader from '@/components/pull/FoldingHeader.vue'
 import { showPart } from '@/components/pull/parts'
-import { newPullUrl, formatRef } from '@/lib/refs'
+import { newPullUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
 import { comparison, totals } from '@/stores/pull'
 import { showPull } from '@/stores/view'
@@ -50,6 +50,13 @@ const checks = computed(() => {
       </template>
     </div>
     <div v-if="comparison" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted">
+      <span
+        v-if="!comparison.pull"
+        class="inline-flex h-6 items-center gap-1.5 rounded-full ps-2 pe-2.5 font-medium"
+        :class="PULL_LOOKS.draft.pill"
+      >
+        <UIcon name="i-octicon-git-compare-16" class="size-4 text-muted" />{{ t('compare.noPull') }}
+      </span>
       <span>
         {{ t('compare.ahead', { n: formatNumber(comparison.ahead), base: comparison.ref.base }, comparison.ahead) }}
         <template v-if="comparison.behind">
@@ -77,25 +84,13 @@ const checks = computed(() => {
       >
         <UIcon :name="checks.icon" class="size-3.5" :class="checks.color" />{{ checks.text }}
       </button>
-      <span
-        v-if="comparison.pull"
-        class="inline-flex h-6 items-center gap-1.5 rounded-full bg-elevated ps-2 pe-2.5 text-[12px] text-highlighted"
-      >
-        <UIcon name="i-octicon-git-pull-request-16" class="size-3.5" />{{
-          t('compare.pullOpen', { ref: formatRef(comparison.pull) })
-        }}
-      </span>
-      <span
-        v-else
-        class="inline-flex h-6 items-center rounded-full px-2.5 text-[12px] text-toned ring-1 ring-default ring-inset"
-      >
-        {{ t('compare.noPull') }}
-      </span>
     </div>
     <USkeleton v-else class="mt-3 h-4 w-1/2 max-w-md" />
 
     <template #thin="{ expand }">
-      <UIcon name="i-octicon-git-compare-16" class="size-4 shrink-0 text-muted" />
+      <span class="grid size-6 shrink-0 place-items-center rounded-full" :class="PULL_LOOKS.draft.pill">
+        <UIcon name="i-octicon-git-compare-16" class="size-3.5 text-muted" />
+      </span>
       <p class="min-w-0 flex-1 text-[13px] font-medium text-highlighted">
         <UTooltip :text="t('pull.showDetails')">
           <button
