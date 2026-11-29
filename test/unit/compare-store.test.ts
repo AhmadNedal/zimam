@@ -1,12 +1,12 @@
 import { flushPromises } from '@vue/test-utils'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Changes, Heads } from '@/lib/changes'
 import type { Comparison } from '@/lib/compare'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
 import { client } from '@/stores/data'
-import { comparison, missingBranch, pull, setViewed, shownFiles, viewedState } from '@/stores/pull'
+import { comparison, missingBranch, openedPullForm, pull, setViewed, shownFiles, viewedState } from '@/stores/pull'
 import { openCompare, openPull } from '@/stores/view'
 
 // GitHub as the page reads two branches compared, and the pull request opened from them later.
@@ -138,6 +138,18 @@ async function compare(...answers: (Comparison | Error)[]) {
   await flushPromises()
 }
 
+// The tab going out of sight and coming back, `after` so long from now.
+async function backInSight(after: number) {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + after)
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+  Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  clock.mockRestore()
+  Reflect.deleteProperty(document, 'visibilityState')
+}
+
 async function openThePull(base?: string) {
   github.pull = opened(base)
   openCompare.value = null
@@ -190,12 +202,7 @@ describe('two branches compared on their own page', () => {
 
   it('wait for Retry when they couldn’t be read, rather than start over each time their tab is back', async () => {
     await compare(new Error('network'), compared())
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000)
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
-    document.dispatchEvent(new Event('visibilitychange'))
-    await flushPromises()
-    clock.mockRestore()
-    Reflect.deleteProperty(document, 'visibilityState')
+    await backInSight(61_000)
     expect(github.comparisonReads).toBe(1)
     expect(comparison.value).toBeNull()
   })
@@ -203,16 +210,47 @@ describe('two branches compared on their own page', () => {
   it('read again once their tab is back in sight a minute later, and read the diff once the head moves ahead', async () => {
     await compare(compared({ commitCount: 0, standing: 'identical' }), compared({ headOid: 'h2' }))
     expect(github.changeReads).toEqual([])
-    const now = Date.now()
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
-    document.dispatchEvent(new Event('visibilitychange'))
-    await flushPromises()
-    clock.mockRestore()
-    Reflect.deleteProperty(document, 'visibilityState')
+    await backInSight(61_000)
     expect(comparison.value?.headOid).toBe('h2')
     expect(github.changeReads.map((heads) => heads.headOid)).toEqual(['h2'])
     expect(shownFiles.value).toHaveLength(2)
+  })
+
+  describe('back in sight sooner than a minute', () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+    afterEach(() => void vi.useRealTimers())
+
+    it('read again when the minute is up', async () => {
+      await compare(compared(), compared({ headOid: 'h2' }))
+      await backInSight(30_000)
+      expect(github.comparisonReads).toBe(1)
+      vi.advanceTimersByTime(30_000)
+      await flushPromises()
+      expect(comparison.value?.headOid).toBe('h2')
+    })
+
+    it('don’t, once the tab is out of sight again', async () => {
+      await compare(compared(), compared({ headOid: 'h2' }))
+      await backInSight(30_000)
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Reflect.deleteProperty(document, 'visibilityState')
+      vi.advanceTimersByTime(30_000)
+      await flushPromises()
+      expect(github.comparisonReads).toBe(1)
+    })
+  })
+
+  it('read again at once, back from GitHub’s form for their pull request, until they have one', async () => {
+    const itsPull = { repo: 'acme/web', number: 12 }
+    await compare(compared(), compared(), compared({ pull: itsPull }), compared({ pull: itsPull }))
+    openedPullForm()
+    await backInSight(10_000)
+    expect(github.comparisonReads).toBe(2)
+    await backInSight(20_000)
+    expect(comparison.value?.pull).toEqual(itsPull)
+    await backInSight(30_000)
+    expect(github.comparisonReads).toBe(3)
   })
 })
 
