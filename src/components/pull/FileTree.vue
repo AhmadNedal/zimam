@@ -12,7 +12,7 @@ import { still } from '@/components/motion'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { activeFile, showFile } from '@/components/pull/navigation'
 import { fileFilter } from '@/components/pull/parts'
-import { filter, isFolded, ownRow, toggleFold, tree, type Folder } from '@/components/pull/tree'
+import { filter, foldAll, isFolded, ownRow, toggleFold, tree, type Folder } from '@/components/pull/tree'
 import { formatNumber, rtl } from '@/locale'
 import {
   allViewed,
@@ -139,6 +139,8 @@ useKeys(
       const row = rowOf(document.activeElement)
       if (row && tickable(row)) toggleViewed(row.files)
     },
+    // The page's keys fold the folders too, but not from the phone's sheet: in a dialog, only what's in it answers.
+    folders: [() => foldAll(true), () => foldAll(false)],
   },
   { level: 'focus', root: list },
 )
