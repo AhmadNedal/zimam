@@ -1,15 +1,15 @@
-// The parts of a pull request beside its diff: each one's icon, and what the strip, the phone's bar and its heading say
-// of it. Two branches compared have them all but the conversation. And on a narrow screen, the sheet that takes the
-// column's place, so anything on the page can show a part.
+// The parts of the page beside its diff, a pull request's or two branches': each one's icon, and what the strip, the
+// phone's bar and its heading say of it. And on a narrow screen, the sheet that takes the column's place, so anything
+// on the page can show a part.
 import { computed, ref, shallowRef, watchEffect } from 'vue'
 
 import { CHECK_LOOKS } from '@/components/looks'
 import { columnOpen } from '@/components/pull/column'
 import { isPost } from '@/lib/pull'
-import { PULL_PARTS, type PullPart } from '@/lib/refs'
+import type { PullPart } from '@/lib/refs'
 import { freshCounts, pull, runs, shownEntries, shownFiles, subject, viewed } from '@/stores/pull'
 import { large } from '@/stores/ui'
-import { openCompare, pullPart } from '@/stores/view'
+import { pageParts, pullPart } from '@/stores/view'
 
 /** The sheet, on a narrow screen, where the column would be. */
 export const sheetOpen = ref(false)
@@ -66,8 +66,7 @@ export const parts = computed(() => {
       alert: checks && checks !== 'success' ? CHECK_LOOKS[checks] : null,
     },
   }
-  const shown = openCompare.value ? PULL_PARTS.filter((part) => part !== 'conversation') : PULL_PARTS
-  return shown.map((part) => ({ part, icon: ICONS[part], ...facts[part] }))
+  return pageParts.value.map((part) => ({ part, icon: ICONS[part], ...facts[part] }))
 })
 export type Part = (typeof parts.value)[number]
 

@@ -349,7 +349,8 @@
       "folders": "Fold every folder in the files tree, or unfold them all",
       "changes": "Next or previous change",
       "files": "Next or previous file",
-      "viewed": "Mark the file viewed, or the file or folder focused in the files tree"
+      "viewed": "Mark the file viewed, or the file or folder focused in the files tree",
+      "compareParts": "Files, commits, checks; again to fold"
     }
   },
   "sync": {

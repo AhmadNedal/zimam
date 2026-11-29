@@ -6,8 +6,14 @@ import { useI18n } from 'vue-i18n'
 
 import { keycaps, SHORTCUT_GROUPS, SHORTCUTS } from '@/components/keys'
 import { ui } from '@/stores/ui'
+import { openCompare, pageParts } from '@/stores/view'
 
 const { t } = useI18n()
+// The parts' keys run to the open page's last part, and name its parts: two branches compared have no conversation.
+const keysOf = (id: keyof typeof SHORTCUTS): readonly string[] =>
+  id === 'parts' ? ['1', String(pageParts.value.length)] : SHORTCUTS[id].keys
+const doesOf = (id: keyof typeof SHORTCUTS) =>
+  t(`keys.does.${id === 'parts' && openCompare.value ? 'compareParts' : id}`)
 </script>
 
 <template>
@@ -18,9 +24,9 @@ const { t } = useI18n()
           <h3 class="mb-2 text-sm text-toned">{{ t(`keys.groups.${group}`) }}</h3>
           <ul class="space-y-1.5 text-[13px]">
             <li v-for="id in shortcuts" :key="id" class="flex items-center gap-3">
-              <span class="min-w-0 flex-1 text-highlighted">{{ t(`keys.does.${id}`) }}</span>
+              <span class="min-w-0 flex-1 text-highlighted">{{ doesOf(id) }}</span>
               <span class="flex shrink-0 items-center gap-1 text-muted" dir="ltr">
-                <template v-for="(key, index) in SHORTCUTS[id].keys" :key="key">
+                <template v-for="(key, index) in keysOf(id)" :key="key">
                   <span v-if="index && 'range' in SHORTCUTS[id]" aria-hidden="true">–</span>
                   <span v-else-if="index && keycaps(key).length > 1" class="w-1" />
                   <UKbd v-for="cap in keycaps(key)" :key="cap" :value="cap" />
