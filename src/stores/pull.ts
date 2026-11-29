@@ -139,6 +139,11 @@ interface Session {
    */
   listed: ListStatus
   readAt: number
+  /**
+   * Whether the reader went to GitHub's form for the compared branches' pull request: until they have one, their tab
+   * coming back reads them at once.
+   */
+  pullForm: boolean
   /** How many times its checks were asked for: only the last answer counts. */
   runsAsked: number
 }
@@ -173,6 +178,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     readFor: null,
     listed: {},
     readAt: 0,
+    pullForm: false,
     runsAsked: 0,
   })
 }
@@ -1127,13 +1133,30 @@ watch([behindBy, () => status.value.syncedAt], catchUp)
 globalThis.document?.addEventListener('visibilitychange', catchUp)
 
 // Two branches compared have no list to say they moved: once read, they're read again as their tab comes back in
-// sight, as after opening their pull request on GitHub, at most once a minute. What couldn't be read waits for Retry.
+// sight, at most once a minute: back sooner, when that minute is up, if their tab is still in sight. Back from GitHub's
+// form for their pull request, they're read at once. What couldn't be read waits for Retry.
 const AGAIN_AFTER = 60_000
+let readLater: ReturnType<typeof setTimeout> | undefined
 globalThis.document?.addEventListener('visibilitychange', () => {
+  clearTimeout(readLater)
   const s = session.value
-  const read = s && !isPullRef(s.ref) && s.subject && s.subject !== 'failed'
-  if (read && inSight() && Date.now() - s.readAt > AGAIN_AFTER) void refreshPull()
+  const shown = comparison.value
+  if (!s || !shown || !inSight()) return
+  const wait = s.pullForm && !shown.pull ? 0 : s.readAt + AGAIN_AFTER - Date.now()
+  if (wait <= 0) {
+    void refreshPull()
+    return
+  }
+  const readAt = s.readAt
+  readLater = setTimeout(() => {
+    if (session.value === s && s.readAt === readAt && inSight()) void refreshPull()
+  }, wait)
 })
+
+/** Notes that the reader went to GitHub's form for the compared branches' pull request. */
+export function openedPullForm() {
+  if (session.value) session.value.pullForm = true
+}
 
 // Opens the pull request or the comparison the address names, once a workspace can read it.
 watch(

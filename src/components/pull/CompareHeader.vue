@@ -14,7 +14,7 @@ import StatePill from '@/components/pull/StatePill.vue'
 import StatusChips from '@/components/pull/StatusChips.vue'
 import { newPullUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
-import { comparison } from '@/stores/pull'
+import { comparison, openedPullForm } from '@/stores/pull'
 import { showPull } from '@/stores/view'
 
 const { t } = useI18n()
@@ -40,6 +40,8 @@ const { t } = useI18n()
           :label="t('compare.openPull')"
           trailing-icon="i-octicon-link-external-16"
           :ui="{ trailingIcon: 'opacity-70' }"
+          @click="openedPullForm"
+          @auxclick="openedPullForm"
         />
       </template>
     </div>
