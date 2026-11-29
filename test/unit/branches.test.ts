@@ -26,10 +26,11 @@ type Standing = { ahead: number | 'unknown'; pulls: number; checks?: string }
 
 // GitHub with each repository's activity, by its name, and where each branch stands; what it was asked.
 function gitHub(activity: Record<string, unknown[] | Error>, standing: Record<string, Standing>, fails?: QueryError) {
-  const asked = { rest: [] as string[], checked: [] as string[], queries: 0 }
+  const asked = { rest: [] as string[], pages: [] as (number | undefined)[], checked: [] as string[], queries: 0 }
   const gh = {
-    restKept: async (path: string) => {
+    restKept: async (path: string, pages?: number) => {
       asked.rest.push(path)
+      asked.pages.push(pages)
       const name = /\/repos\/(.+)\/activity/.exec(path)![1]
       const found = activity[name]
       if (found instanceof Error) throw found
@@ -75,12 +76,17 @@ describe("the reader's own branches", () => {
           change('merged-away', 'push', '2026-11-29T08:00:00Z'),
           change('gone', 'push', '2026-11-28T09:00:00Z'),
           change('feat', 'branch_creation', '2026-11-27T08:00:00Z'),
+          // Kept from an earlier read: the month has left it behind since.
+          change('stale', 'push', '2026-10-29T11:00:00Z'),
         ],
       },
       { 'acme/web feat': { ahead: 2, pulls: 0, checks: 'FAILURE' }, 'acme/web merged-away': { ahead: 0, pulls: 0 } },
     )
     const found = await read(gh)
+    // The whole month of the reader's changes, however many pages.
     expect(asked.rest).toEqual(['/repos/acme/web/activity?time_period=month&per_page=100&actor=ali'])
+    expect(asked.pages).toEqual([Infinity])
+    expect(asked.checked).toEqual(['acme/web feat', 'acme/web merged-away', 'acme/web gone'])
     expect(found.branches).toEqual([
       expect.objectContaining({
         kind: 'branch',

@@ -53,10 +53,11 @@ export interface GitHub {
   /** Reads a REST address. GitHub counts these against its REST allowance, apart from the GraphQL points. */
   rest<T>(path: string): Promise<T>
   /**
-   * Reads a REST address as `rest` does, asking whether its answer changed since this client last read it: an unchanged
-   * one comes from that read, and GitHub doesn't count it against any limit.
+   * Reads a REST list as `rest` does, and the next pages GitHub links it to, up to `pages` in all, asking whether it
+   * changed since this client last read it: an unchanged one comes from that read, and GitHub doesn't count it against
+   * any limit. Only the first page is asked so, as of a list whose news comes first: unchanged, so are the pages after.
    */
-  restKept<T>(path: string): Promise<T>
+  restKept<T>(path: string, pages?: number): Promise<T[]>
   /** The token's classic OAuth scopes, or null for fine-grained tokens, which report none. */
   scopes(): string[] | null
   /** The hourly allowance as of the last answer, or null before the first and once that hour is over. */
@@ -191,19 +192,26 @@ export function createGitHub(token: string): GitHub {
     })
   }
 
-  function restKept<T>(path: string): Promise<T> {
+  function restKept<T>(path: string, pages = 1): Promise<T[]> {
     return slot(async () => {
       const last = kept.get(path)
       const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
       if (last) headers['If-None-Match'] = last.etag
       // The browser's own cache would answer for GitHub instead of passing its "not modified" on.
-      const { response, body } = await ask(path, { headers, cache: 'no-store' })
+      const first = await ask(path, { headers, cache: 'no-store' })
       strikes = 0
-      if (response.status === 304 && last) return last.body as T
-      const etag = response.headers.get('etag')
-      if (etag) kept.set(path, { etag, body })
+      if (first.response.status === 304 && last) return last.body as T[]
+      const list = [...(first.body as T[])]
+      let next = nextPage(first.response)
+      for (let read = 1; next && read < pages; read++) {
+        const page = await ask(next, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' })
+        list.push(...(page.body as T[]))
+        next = nextPage(page.response)
+      }
+      const etag = first.response.headers.get('etag')
+      if (etag) kept.set(path, { etag, body: list })
       else kept.delete(path)
-      return body as T
+      return list
     })
   }
 
@@ -238,6 +246,12 @@ export function createGitHub(token: string): GitHub {
     // Once the hour it describes is over, the allowance is full again whatever it said.
     rate: () => (rate && Date.now() < rate.resetAt ? rate : null),
   }
+}
+
+// The address of a list's next page, as GitHub links an answer to it, or null after the last.
+function nextPage(response: Response): string | null {
+  const next = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get('link') ?? '')?.[1]
+  return next?.startsWith(API) ? next.slice(API.length) : null
 }
 
 // GitHub says when to come back: Retry-After for its secondary limits, X-RateLimit-Reset for the hourly one.

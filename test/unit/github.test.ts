@@ -15,6 +15,10 @@ function answering(...responses: (() => Response | Promise<Response>)[]) {
 const hang = () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError'))
 const limited = () => new Response('You have exceeded a secondary rate limit', { status: 403 })
 const abuse = () => new Response('You have triggered an abuse detection mechanism', { status: 403 })
+// GitHub's link from a list's page to the one after.
+const next = (after: string) => ({
+  link: `<https://api.github.com/repositories/1/activity?after=${after}>; rel="next"`,
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -128,6 +132,27 @@ describe('restKept', () => {
     )
     expect(headers).toEqual([undefined, '"a"', '"a"'])
     expect(fetch.mock.calls[0][1]?.cache).toBe('no-store')
+  })
+
+  it('reads the pages GitHub links the list to, up to those asked for, and keeps them all with the first', async () => {
+    const fetch = answering(
+      () => json([1, 2], 200, { etag: '"a"', ...next('p2') }),
+      () => json([3], 200, next('p3')),
+      () => json([4], 200),
+      () => new Response(null, { status: 304 }),
+      () => json([0, 1], 200, { etag: '"b"', ...next('p2') }),
+    )
+    const gh = createGitHub('t')
+    expect(await gh.restKept('/repos/acme/web/activity', Infinity)).toEqual([1, 2, 3, 4])
+    expect(await gh.restKept('/repos/acme/web/activity', Infinity)).toEqual([1, 2, 3, 4])
+    expect(await gh.restKept('/repos/acme/web/activity')).toEqual([0, 1])
+    expect(fetch.mock.calls.map(([url]) => (url as string).replace('https://api.github.com', ''))).toEqual([
+      '/repos/acme/web/activity',
+      '/repositories/1/activity?after=p2',
+      '/repositories/1/activity?after=p3',
+      '/repos/acme/web/activity',
+      '/repos/acme/web/activity',
+    ])
   })
 })
 

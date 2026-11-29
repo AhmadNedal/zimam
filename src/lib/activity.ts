@@ -31,12 +31,13 @@ const QUEUE = 'gh-readonly-queue/'
 
 /**
  * The branches pushed to in a repository in the last month, the latest first, or only `actor`'s pushes, but merges: a
- * branch deleted since, and the merge queue's, left out. The record gives its latest 100 changes, as far back as this reads. A REST
- * request, free when nothing changed since this client last asked.
+ * branch deleted since, and the merge queue's, left out. Everyone's are read from the record's latest 100 changes, as
+ * a busy repository's month can run to many pages; `actor`'s from the whole month, a request for every 100 changes.
+ * Free when nothing changed since this client last asked.
  */
 export async function readPushes(gh: GitHub, repo: string, actor?: string): Promise<Pushed[]> {
   const params = new URLSearchParams({ time_period: 'month', per_page: '100', ...(actor && { actor }) })
-  const activity = await gh.restKept<Activity[]>(`/repos/${repo}/activity?${params}`)
+  const activity = await gh.restKept<Activity>(`/repos/${repo}/activity?${params}`, actor ? Infinity : 1)
   // Each branch as its latest changes have it, until a deletion: before that, it was another branch of the same name.
   const found = new Map<string, { pushed: Pushed | null; ended: boolean }>()
   for (const change of activity) {

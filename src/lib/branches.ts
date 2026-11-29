@@ -109,8 +109,9 @@ const refused = (error: unknown) => error instanceof GitHubError && (error.kind 
 /**
  * The branches `login` pushed to in the last month in these repositories that have no pull request yet, as list
  * items, and the ids of those found with one, which a later read can leave out: `opened`, those known so. Only
- * repositories pushed to in that month are asked: a REST request each, free when nothing changed, then a query for
- * every 25 branches found. Fails, as a network that's down makes it, but for a repository that refuses.
+ * repositories pushed to in that month are asked: a REST request for every 100 of the reader's changes in each, free
+ * when nothing changed, then a query for every 25 branches found. Fails, as a network that's down makes it, but for a
+ * repository that refuses.
  */
 export async function readOwnBranches(
   gh: GitHub,
@@ -131,9 +132,10 @@ export async function readOwnBranches(
       ),
     ),
   )
+  // A record kept from an earlier read can still have a push the month since left behind.
   const found = await standing(
     gh,
-    pushed.flat().filter((own) => !opened.has(idOf(own))),
+    pushed.flat().filter((own) => !opened.has(idOf(own)) && now - Date.parse(own.last) < KEPT_MS),
   )
   return { branches: found.waiting.map(toItem), opened: found.opened.map(idOf) }
 }
