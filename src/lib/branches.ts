@@ -1,20 +1,26 @@
 // The reader's own branches without a pull request, as the list shows them beside its issues and pull requests: those
 // they pushed to in the last month, in the workspace's repositories, that have commits their default branch hasn't.
-import type { BranchItem, Repo } from '@/types'
+import type { BranchItem, Checks, Repo } from '@/types'
 
 import { KEPT_MS, readPushes, type Pushed } from './activity'
 import { GitHubError, type GitHub } from './github'
+import { toChecks } from './queries'
 import { compareUrl } from './refs'
 
 /** A branch the reader pushed to, in its repository. */
 type Own = Pushed & { repo: Repo }
+/** One still waiting for its pull request: the commit it's at, and that commit's checks. */
+type Waiting = Own & { head: string; checks: Checks | null }
 
-// Whether each branch still has commits its default branch hasn't, which the default branch itself hasn't, and whether
-// anyone opened a pull request from it.
+// Whether each branch still has commits its default branch hasn't, which the default branch itself hasn't, whether
+// anyone opened a pull request from it, and the commit it's at, with its checks.
 const STANDING = (at: number) => `
   b${at}: repository(owner: $o${at}, name: $n${at}) {
     defaultBranchRef { compare(headRef: $h${at}) { aheadBy } }
-    ref(qualifiedName: $r${at}) { associatedPullRequests(first: 1, states: [OPEN, CLOSED, MERGED]) { totalCount } }
+    ref(qualifiedName: $r${at}) {
+      associatedPullRequests(first: 1, states: [OPEN, CLOSED, MERGED]) { totalCount }
+      target { oid ... on Commit { statusCheckRollup { state } } }
+    }
   }`
 const BATCH = 25
 
@@ -24,8 +30,8 @@ type Raw = any // The raw answer isn't typed field by field.
  * Of the branches pushed to, those still there, ahead of their default branch, with no pull request from them, and
  * those found with one, which keep it: a closed or merged one counts.
  */
-async function standing(gh: GitHub, pushed: Own[]): Promise<{ waiting: Own[]; opened: Own[] }> {
-  const waiting: Own[] = []
+async function standing(gh: GitHub, pushed: Own[]): Promise<{ waiting: Waiting[]; opened: Own[] }> {
+  const waiting: Waiting[] = []
   const opened: Own[] = []
   for (let start = 0; start < pushed.length; start += BATCH) {
     const batch = pushed.slice(start, start + BATCH)
@@ -56,7 +62,12 @@ async function standing(gh: GitHub, pushed: Own[]): Promise<{ waiting: Own[]; op
       if (!found?.ref) return
       const ahead = found.defaultBranchRef?.compare?.aheadBy
       if (found.ref.associatedPullRequests.totalCount > 0) opened.push(each)
-      else if (ahead === undefined ? unsure.has(`b${at}`) : ahead > 0) waiting.push(each)
+      else if (ahead === undefined ? unsure.has(`b${at}`) : ahead > 0)
+        waiting.push({
+          ...each,
+          head: found.ref.target.oid,
+          checks: toChecks(found.ref.target.statusCheckRollup?.state),
+        })
     })
   }
   return { waiting, opened }
@@ -66,12 +77,13 @@ async function standing(gh: GitHub, pushed: Own[]): Promise<{ waiting: Own[]; op
 export const branchIdOf = (repo: string, branch: string) => `branch ${repo.toLowerCase()} ${branch}`
 const idOf = ({ repo, branch }: Own) => branchIdOf(repo.fullName, branch)
 
-function toItem(own: Own): BranchItem {
-  const { repo, branch, first, last, by } = own
+function toItem(own: Waiting): BranchItem {
+  const { repo, branch, first, last, by, head, checks } = own
   return {
     id: idOf(own),
     kind: 'branch',
     branch,
+    head,
     repoId: repo.id,
     number: null,
     title: branch,
@@ -85,7 +97,7 @@ function toItem(own: Own): BranchItem {
     createdAt: first,
     updatedAt: last,
     review: null,
-    checks: null,
+    checks,
     merge: null,
     diff: null,
   }

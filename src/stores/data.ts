@@ -1,11 +1,11 @@
 import { computed, reactive, ref, shallowRef, triggerRef, watch } from 'vue'
 
 import { deleteCache, seenKey } from '@/lib/cache'
-import { readCheckRuns, type CheckRuns, type CheckSubject } from '@/lib/checks'
+import { readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
 import type { Context } from '@/lib/filters'
 import { createGitHub, type GitHub } from '@/lib/github'
 import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
-import type { CompareAddress, IssueRef } from '@/lib/refs'
+import { repoCommitUrl, type CompareAddress, type IssueRef } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { idleStatus, syncKey, Syncer, TICK, type SyncStatus, type SyncStore } from '@/lib/sync'
 import { noOne, type Item, type ListItem, type Me, type Repo, type Workspace } from '@/types'
@@ -180,8 +180,21 @@ export function syncNow(manual = false) {
 /** A read with the open workspace's client, which fails, rather than throws, without one. */
 const asking = <T>(read: () => Promise<T>): Promise<T> => Promise.resolve().then(read)
 
-/** The checks on an open pull request's last commit, read from GitHub when asked for. */
-export const checkRuns = (item: CheckSubject): Promise<CheckRuns> => asking(() => readCheckRuns(gitHub(), item))
+/** The checks on an open pull request's last commit, or on the commit a branch is at, read when asked for. */
+export const checkRuns = (item: ListItem): Promise<CheckRuns> =>
+  asking(() => {
+    if (item.kind !== 'branch') return readCheckRuns(gitHub(), item)
+    const repo = repos.value.get(item.repoId)
+    if (!repo) throw new Error('No repository')
+    return readCommitRuns(gitHub(), repo.fullName, item.head)
+  })
+
+/** Where GitHub shows those checks: the pull request's checks tab, or the commit's. */
+export function checksPage(item: ListItem): string {
+  if (item.kind !== 'branch') return `${item.url}/checks`
+  const repo = repos.value.get(item.repoId)
+  return repo ? `${repoCommitUrl(repo.fullName, item.head)}/checks` : item.url
+}
 
 /** An issue and its first comments, read from GitHub with the open workspace's token when it's opened. */
 export const issueThread = (issue: IssueRef, version?: string): Promise<Thread> =>

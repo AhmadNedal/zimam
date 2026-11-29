@@ -22,7 +22,7 @@ vi.mock('@/lib/branches', async (original) => ({
 }))
 
 const branch = (title: string) =>
-  ({ id: `branch acme/web ${title}`, kind: 'branch', branch: title, title }) as BranchItem
+  ({ id: `branch acme/web ${title}`, kind: 'branch', branch: title, head: 'h1', title }) as BranchItem
 const titles = () => ownBranches.value.map((each) => each.title)
 
 // A sync that ends, as each brings its time.

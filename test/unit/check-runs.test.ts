@@ -30,6 +30,7 @@ vi.mock('@/stores/data', async () => {
   sync.status = vue.shallowRef(vue.reactive({ syncedAt: null as number | null }))
   return {
     status: sync.status,
+    checksPage: (item: { url: string }) => `${item.url}/checks`,
     checkRuns: (item: { checks: string | null }) =>
       new Promise((resolve, reject) =>
         answers.push({ item: { checks: item.checks }, answer: resolve, fail: () => reject(new Error('network')) }),

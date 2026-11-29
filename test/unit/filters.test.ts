@@ -241,6 +241,7 @@ describe('applyFilters', () => {
       ...item('b', { title: 'feat/login' }),
       kind: 'branch',
       branch: 'feat/login',
+      head: 'h1',
       number: null,
       checks: null,
     }

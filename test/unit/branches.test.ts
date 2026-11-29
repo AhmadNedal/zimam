@@ -20,9 +20,9 @@ const change = (branch: string, type: string, at: string) => ({
 
 /**
  * Where each branch stands, by `repo branch`: how far ahead of its default branch, or that GitHub couldn't compare it,
- * and how many pull requests it has. One not named is gone.
+ * how many pull requests it has, and its last commit's checks. One not named is gone. Each is at `c:` and its name.
  */
-type Standing = { ahead: number | 'unknown'; pulls: number }
+type Standing = { ahead: number | 'unknown'; pulls: number; checks?: string }
 
 // GitHub with each repository's activity, by its name, and where each branch stands; what it was asked.
 function gitHub(activity: Record<string, unknown[] | Error>, standing: Record<string, Standing>, fails?: QueryError) {
@@ -48,7 +48,13 @@ function gitHub(activity: Record<string, unknown[] | Error>, standing: Record<st
         if (!found) errors.push({ type: 'NOT_FOUND', path: [`b${at}`, 'compare'], message: 'gone' })
         data[`b${at}`] = {
           defaultBranchRef: { compare: compared ? { aheadBy: found.ahead } : null },
-          ref: found ? { associatedPullRequests: { totalCount: found.pulls } } : null,
+          ref: found && {
+            associatedPullRequests: { totalCount: found.pulls },
+            target: {
+              oid: `c:${variables[`h${at}`]}`,
+              statusCheckRollup: found.checks ? { state: found.checks } : null,
+            },
+          },
         }
       }
       return { data, errors }
@@ -71,7 +77,7 @@ describe("the reader's own branches", () => {
           change('feat', 'branch_creation', '2026-11-27T08:00:00Z'),
         ],
       },
-      { 'acme/web feat': { ahead: 2, pulls: 0 }, 'acme/web merged-away': { ahead: 0, pulls: 0 } },
+      { 'acme/web feat': { ahead: 2, pulls: 0, checks: 'FAILURE' }, 'acme/web merged-away': { ahead: 0, pulls: 0 } },
     )
     const found = await read(gh)
     expect(asked.rest).toEqual(['/repos/acme/web/activity?time_period=month&per_page=100&actor=ali'])
@@ -79,6 +85,8 @@ describe("the reader's own branches", () => {
       expect.objectContaining({
         kind: 'branch',
         branch: 'feat',
+        head: 'c:feat',
+        checks: 'failure',
         repoId: 'R-acme/web',
         title: 'feat',
         url: 'https://github.com/acme/web/compare/feat',

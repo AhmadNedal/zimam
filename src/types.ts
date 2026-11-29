@@ -168,15 +168,13 @@ export interface Item {
   diff: { additions: number; deletions: number } | null
 }
 
-/**
- * One of the reader's branches without a pull request, as the list shows it: titled by its name, with no number, and
- * without the checks a pull request reads.
- */
-export interface BranchItem extends Omit<Item, 'kind' | 'number' | 'checks'> {
+/** One of the reader's branches without a pull request, as the list shows it: titled by its name, with no number. */
+export interface BranchItem extends Omit<Item, 'kind' | 'number'> {
   kind: 'branch'
   branch: string
+  /** The commit it's at, whose checks are its. */
+  head: string
   number: null
-  checks: null
 }
 
 /** What the list shows. */
