@@ -140,11 +140,18 @@ export function parseCompareLink(text: string): CompareAddress | null {
 /** Whether an address names both branches. */
 export const isComplete = (address: CompareAddress | null): address is CompareRef => !!address?.base && !!address.head
 
+/** Whether what a page of its own shows is a pull request, not two branches compared. */
+export const isPullRef = (ref: IssueRef | CompareRef): ref is IssueRef => 'number' in ref
+
 /** A head's owner and branch: a fork's is `owner:branch`, and one without an owner is the repository's own. */
 export function splitHead(repo: string, head: string): { owner: string; branch: string } {
   const at = head.indexOf(':')
   return at < 0 ? { owner: repo.split('/')[0], branch: head } : { owner: head.slice(0, at), branch: head.slice(at + 1) }
 }
+
+/** Whether a head is a branch of the repository's own, not a fork's, even named with its owner. */
+export const ownHead = (repo: string, head: string) =>
+  splitHead(repo, head).owner.toLowerCase() === repo.split('/')[0].toLowerCase()
 
 /**
  * What tells a comparison apart. GitHub doesn't mind the case of a repository's or an owner's name, but git does a
@@ -152,9 +159,11 @@ export function splitHead(repo: string, head: string): { owner: string; branch: 
  */
 export function compareKey({ repo, base, head }: CompareRef): string {
   const { owner, branch } = splitHead(repo, head)
-  const own = owner.toLowerCase() === repo.split('/')[0].toLowerCase()
-  return `${repo.toLowerCase()}/compare/${base}...${own ? branch : `${owner.toLowerCase()}:${branch}`}`
+  return `${repo.toLowerCase()}/compare/${base}...${ownHead(repo, head) ? branch : `${owner.toLowerCase()}:${branch}`}`
 }
+
+/** What tells a pull request or two branches compared from the others, as the reader's record keeps them. */
+export const subjectKey = (ref: IssueRef | CompareRef) => (isPullRef(ref) ? refKey(ref) : compareKey(ref))
 
 // --- GitHub's own pages ---
 export const issueUrl = (ref: IssueRef) => `https://github.com/${ref.repo}/issues/${ref.number}`

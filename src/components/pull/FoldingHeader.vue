@@ -1,12 +1,17 @@
 <script setup lang="ts">
 // A page's header that folds to a thin row once the diff scrolls past it, and comes back at the top of the diff. The
-// pull request's and the comparison's: each gives what it says in full, and in its thin row, which `expand` unfolds.
+// pull request's and the comparison's: each gives what it says in full, and for its thin row a mark, a title that
+// unfolds it, and what goes at its end.
+import UIcon from '@nuxt/ui/components/Icon.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { easeOut } from '@/components/motion'
 import { scroller, scrolledBySelf } from '@/components/pull/navigation'
 
-defineSlots<{ default(): unknown; thin(props: { expand: () => void }): unknown }>()
+defineSlots<{ default(): unknown; mark(): unknown; title(): unknown; end(): unknown }>()
+const { t } = useI18n()
 
 const root = useTemplateRef<HTMLElement>('root')
 const full = useTemplateRef<HTMLElement>('full')
@@ -120,7 +125,23 @@ onBeforeUnmount(() => {
         :class="folded ? 'delay-100 duration-300' : 'pointer-events-none opacity-0 duration-150'"
         :inert="!folded"
       >
-        <slot name="thin" :expand="expand" />
+        <slot name="mark" />
+        <p class="min-w-0 flex-1 text-[14px] font-medium text-highlighted">
+          <UTooltip :text="t('pull.showDetails')">
+            <button
+              type="button"
+              class="group flex max-w-full items-center gap-1.5 rounded-sm text-start"
+              @click="expand"
+            >
+              <slot name="title" />
+              <UIcon
+                name="i-octicon-chevron-down-16"
+                class="size-4 shrink-0 text-muted transition-colors group-hover:text-highlighted"
+              />
+            </button>
+          </UTooltip>
+        </p>
+        <slot name="end" />
       </div>
     </div>
   </div>

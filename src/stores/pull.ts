@@ -18,18 +18,20 @@ import {
   type FileChange,
 } from '@/lib/changes'
 import { readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
-import { MissingBranch, readComparison, type Comparison } from '@/lib/compare'
+import type { Commit } from '@/lib/commits'
+import { hasCommits, MissingBranch, readComparison, type Comparison } from '@/lib/compare'
 import { diffFiles, type FileDiff } from '@/lib/diff'
 import { generatedRules, generatedText } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
-import { isPost, readPull, type Commit, type Pull, type ReviewThread } from '@/lib/pull'
+import { headLabel, isPost, readPull, type Pull, type ReviewThread } from '@/lib/pull'
 import {
   commitUrl,
   compareKey,
-  isComplete,
+  isPullRef,
   refKey,
   repoCommitUrl,
   sameRef,
+  subjectKey,
   type CompareRef,
   type IssueRef,
 } from '@/lib/refs'
@@ -40,7 +42,7 @@ import type { FileMode, Item } from '@/types'
 import { client, itemRef, items, status } from './data'
 import { activeWorkspace, postShown, settings } from './settings'
 import { sharedRecord } from './shared'
-import { openCompare, openPull, openPullKey, pullScope } from './view'
+import { openPullKey, openSubject, pullScope } from './view'
 
 // --- What the reader saw: visits, viewed files, and a pull request's own file mode ----------------------------------
 
@@ -82,7 +84,7 @@ type Read<T> = T | 'failed' | null
 
 /** What a page's diff is of: a pull request, or two branches compared. Both list commits and end at a head. */
 type Subject = Pull | Comparison
-const isPull = (subject: Subject): subject is Pull => 'number' in subject.ref
+const isPull = (subject: Subject): subject is Pull => isPullRef(subject.ref)
 
 interface Session {
   ref: IssueRef | CompareRef
@@ -146,7 +148,7 @@ const ALL = 'all'
 function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
   return shallowReactive({
     ref,
-    key: 'number' in ref ? refKey(ref) : compareKey(ref),
+    key: subjectKey(ref),
     gh,
     subject: null,
     problem: null,
@@ -187,9 +189,9 @@ const sessionVisits = new Map<string, { at: number; head: string } | null>()
  * hasn't have no diff.
  */
 async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise<Subject> {
-  if ('number' in s.ref) return readPull(s.gh, s.ref, onHeads)
+  if (isPullRef(s.ref)) return readPull(s.gh, s.ref, onHeads)
   const comparison = await readComparison(s.gh, s.ref)
-  if (comparison.ahead) onHeads(comparison)
+  if (hasCommits(comparison)) onHeads(comparison)
   return comparison
 }
 
@@ -197,7 +199,7 @@ async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise
 async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   const s = newSession(ref, gh)
   session.value = s
-  if ('number' in ref) s.listed = statusOf(listCopy(ref))
+  if (isPullRef(ref)) s.listed = statusOf(listCopy(ref))
   s.readAt = Date.now()
   let subject: Subject
   try {
@@ -227,14 +229,11 @@ async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   })
 }
 
-/** Whether there's a diff to read: a pull request always has one, two branches compared only with commits apart. */
-const hasDiff = (subject: Subject) => isPull(subject) || subject.ahead > 0
+/** Whether there's a diff to read: a pull request always has one. */
+const hasDiff = (subject: Subject) => isPull(subject) || hasCommits(subject)
 
 /** The comparison a pull request opened from its branches would have been, before it was opened. */
-function comparedAs(pull: Pull) {
-  const head = pull.cross && pull.headOwner ? `${pull.headOwner}:${pull.head}` : pull.head
-  return compareKey({ repo: pull.ref.repo, base: pull.base, head })
-}
+const comparedAs = (pull: Pull) => compareKey({ repo: pull.ref.repo, base: pull.base, head: headLabel(pull) })
 
 /**
  * A pull request takes what the reader saw of its branches compared before it was opened: the ticks, and on its first
@@ -294,12 +293,9 @@ const ticksCommits = (s: Session) =>
     .flat()
     .every(onAllChanges)
 
-/** The pull request the page shows, or the two branches it compares once both are named. */
-const opened = () => openPull.value ?? (isComplete(openCompare.value) ? { ...openCompare.value } : null)
-
 export function reloadPull() {
-  const ref = opened()
-  return ref && client.value ? open(ref, client.value) : Promise.resolve()
+  const ref = openSubject.value
+  return ref && client.value ? open({ ...ref }, client.value) : Promise.resolve()
 }
 
 /**
@@ -507,11 +503,11 @@ export const missingBranch = current((s) => s.missing, null)
 export function commitLink(oid: string) {
   const ref = session.value?.ref
   if (!ref) return '#'
-  return 'number' in ref ? commitUrl(ref, oid) : repoCommitUrl(ref.repo, oid)
+  return isPullRef(ref) ? commitUrl(ref, oid) : repoCommitUrl(ref.repo, oid)
 }
 
 /** Whose commits the commits list needn't name: the pull request's author, or whoever made a branch's last commit. */
-export const owner = computed(() =>
+export const usualAuthor = computed(() =>
   pull.value ? (pull.value.post.author?.login ?? null) : (comparison.value?.commits.at(-1)?.author.login ?? null),
 )
 /** Every check on the last commit, once here, and whether they're on their way or couldn't be read. */
@@ -682,6 +678,18 @@ export const shownFiles = computed(() => shownOf(listed.value))
 export const totals = computed(() => sizeOf(allFiles.value))
 /** The same for the commits shown. */
 export const shownTotals = computed(() => sizeOf(listed.value))
+/**
+ * The lines added and removed with generated files too: GitHub's count for a pull request, which lists them all, and
+ * what two branches' files add up to.
+ */
+export const wholeTotals = computed(() =>
+  pull.value
+    ? { additions: pull.value.additions, deletions: pull.value.deletions }
+    : {
+        additions: allFiles.value.reduce((sum, file) => sum + file.additions, 0),
+        deletions: allFiles.value.reduce((sum, file) => sum + file.deletions, 0),
+      },
+)
 
 function sizeOf(list: PullFile[]) {
   const counted = list.filter((file) => !file.generated)
@@ -1099,15 +1107,15 @@ globalThis.document?.addEventListener('visibilitychange', catchUp)
 const AGAIN_AFTER = 60_000
 globalThis.document?.addEventListener('visibilitychange', () => {
   const s = session.value
-  if (s && !('number' in s.ref) && inSight() && Date.now() - s.readAt > AGAIN_AFTER) void refreshPull()
+  if (s && !isPullRef(s.ref) && inSight() && Date.now() - s.readAt > AGAIN_AFTER) void refreshPull()
 })
 
 // Opens the pull request or the comparison the address names, once a workspace can read it.
 watch(
   [openPullKey, client],
   () => {
-    const ref = opened()
-    if (ref && client.value) void open(ref, client.value)
+    const ref = openSubject.value
+    if (ref && client.value) void open({ ...ref }, client.value)
     else session.value = null
   },
   { immediate: true },

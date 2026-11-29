@@ -17,12 +17,12 @@ import { formatNumber } from '@/locale'
 import {
   commitLink,
   freshCommit,
-  owner,
   scope,
   showAllChanges,
   showCommits,
   subject,
   totals,
+  usualAuthor,
   viewedWhole,
 } from '@/stores/pull'
 
@@ -93,7 +93,7 @@ const picked = (index: number) => !!scope.value && index >= scope.value.from && 
       >
         <bdi class="line-clamp-2 font-medium text-highlighted" dir="auto">{{ commit.headline }}</bdi>
         <span class="text-muted">
-          <template v-if="commit.author.login !== owner"
+          <template v-if="commit.author.login !== usualAuthor"
             ><bdi>{{ commit.author.login ?? commit.author.name }}</bdi> ·
           </template>
           <TimeAgo :at="commit.at" />

@@ -676,7 +676,6 @@
     "behindHelp": "{head} isn't behind {base} | {head} is 1 commit behind {base}, with none of its own. | {head} is {n} commits behind {base}, with none of its own.",
     "ahead": "No commits ahead of {base} | 1 commit ahead of {base} | {n} commits ahead of {base}",
     "behind": "none behind | 1 behind | {n} behind",
-    "withoutGenerated": "Without generated files | Without the generated file | Without {n} generated files",
     "openPull": "Open pull request",
     "reviewPull": "Review #{n}",
     "noPull": "No pull request yet",

@@ -2,8 +2,8 @@
 // how far apart, the commits on the head, and an open pull request between them, once there's one.
 import type { Checks } from '@/types'
 
+import { LISTED_COMMIT, toCommit, type Commit } from './commits'
 import type { GitHub } from './github'
-import { LISTED_COMMIT, toCommit, type Commit } from './pull'
 import { toChecks } from './queries'
 import { splitHead, type CompareRef, type IssueRef } from './refs'
 
@@ -26,6 +26,9 @@ export interface Comparison {
   /** The open pull request from the head into the base, once someone opened one. */
   pull: IssueRef | null
 }
+
+/** Whether the head has commits the base hasn't: only then do the two have a diff, as a pull request's would. */
+export const hasCommits = (comparison: Comparison) => comparison.ahead > 0
 
 /** Why two branches can't be compared: one of them isn't there. */
 export class MissingBranch extends Error {

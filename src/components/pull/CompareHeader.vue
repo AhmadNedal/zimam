@@ -4,22 +4,20 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
-import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import LineCounts from '@/components/LineCounts.vue'
 import { CHECK_LOOKS, PULL_LOOKS } from '@/components/looks'
+import ChangeSize from '@/components/pull/ChangeSize.vue'
 import ComparePickers from '@/components/pull/ComparePickers.vue'
 import FoldingHeader from '@/components/pull/FoldingHeader.vue'
 import { showPart } from '@/components/pull/parts'
 import { newPullUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
-import { comparison, totals } from '@/stores/pull'
+import { comparison } from '@/stores/pull'
 import { showPull } from '@/stores/view'
 
 const { t } = useI18n()
-const counted = computed(() => (totals.value.files || totals.value.left ? totals.value : null))
 const checks = computed(() => {
   const state = comparison.value?.checks
   return state ? { ...CHECK_LOOKS[state], text: t(`filters.checks.${state}`) } : null
@@ -63,19 +61,7 @@ const checks = computed(() => {
           · {{ t('compare.behind', { n: formatNumber(comparison.behind) }, comparison.behind) }}</template
         >
       </span>
-      <UTooltip
-        v-if="counted"
-        :text="
-          counted.left
-            ? t('compare.withoutGenerated', { n: formatNumber(counted.left) }, counted.left)
-            : t('pull.linesChanged')
-        "
-      >
-        <span class="inline-flex items-center gap-2 font-mono text-[12px] tabular-nums" dir="ltr">
-          <LineCounts :additions="counted.additions" :deletions="counted.deletions" />
-          <span class="text-muted">{{ t('pull.filesCount', { n: formatNumber(counted.files) }, counted.files) }}</span>
-        </span>
-      </UTooltip>
+      <ChangeSize />
       <button
         v-if="checks"
         type="button"
@@ -87,33 +73,18 @@ const checks = computed(() => {
     </div>
     <USkeleton v-else class="mt-3 h-4 w-1/2 max-w-md" />
 
-    <template #thin="{ expand }">
+    <template #mark>
       <span class="grid size-6 shrink-0 place-items-center rounded-full" :class="PULL_LOOKS.draft.pill">
         <UIcon name="i-octicon-git-compare-16" class="size-3.5 text-muted" />
       </span>
-      <p class="min-w-0 flex-1 text-[13px] font-medium text-highlighted">
-        <UTooltip :text="t('pull.showDetails')">
-          <button
-            type="button"
-            class="group flex max-w-full items-center gap-1.5 rounded-sm text-start font-mono text-[12px]"
-            @click="expand"
-          >
-            <bdi class="truncate">{{ comparison?.ref.base }}</bdi>
-            <UIcon name="i-octicon-arrow-left-16" class="size-3.5 shrink-0 text-muted rtl:-scale-x-100" />
-            <bdi class="truncate">{{ comparison?.ref.head }}</bdi>
-            <UIcon
-              name="i-octicon-chevron-down-16"
-              class="size-4 shrink-0 text-muted transition-colors group-hover:text-highlighted"
-            />
-          </button>
-        </UTooltip>
-      </p>
-      <LineCounts
-        v-if="counted"
-        :additions="counted.additions"
-        :deletions="counted.deletions"
-        class="shrink-0 text-[12px] max-md:hidden"
-      />
+    </template>
+    <template #title>
+      <bdi class="truncate font-mono text-[12px]">{{ comparison?.ref.base }}</bdi>
+      <UIcon name="i-octicon-arrow-left-16" class="size-3.5 shrink-0 text-muted rtl:-scale-x-100" />
+      <bdi class="truncate font-mono text-[12px]">{{ comparison?.ref.head }}</bdi>
+    </template>
+    <template #end>
+      <ChangeSize thin class="max-md:hidden" />
     </template>
   </FoldingHeader>
 </template>

@@ -3,7 +3,7 @@
 import { shallowRef, watch } from 'vue'
 
 import { readBranches, type Branch } from '@/lib/compare'
-import { splitHead } from '@/lib/refs'
+import { ownHead, splitHead } from '@/lib/refs'
 
 import { client, gitHub } from './data'
 import { openCompare, showCompare } from './view'
@@ -55,13 +55,9 @@ export function pickBranch(which: 'base' | 'head', name: string) {
   if (address) showCompare({ ...address, [which]: name })
 }
 
-/** Whether the two can swap places: a fork's branch can't be the base. */
-export const canSwap = (repo: string, head: string) =>
-  splitHead(repo, head).owner.toLowerCase() === repo.split('/')[0].toLowerCase()
-
-/** Compares the other way round: the head becomes the base. */
+/** Compares the other way round: the head becomes the base, unless it's a fork's, which can't be. */
 export function swapBranches() {
   const address = openCompare.value
-  if (!address?.base || !address.head || !canSwap(address.repo, address.head)) return
+  if (!address?.base || !address.head || !ownHead(address.repo, address.head)) return
   showCompare({ repo: address.repo, base: splitHead(address.repo, address.head).branch, head: address.base })
 }

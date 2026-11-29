@@ -14,8 +14,10 @@ import CompareHeader from '@/components/pull/CompareHeader.vue'
 import ComparePickers from '@/components/pull/ComparePickers.vue'
 import PullLayout from '@/components/pull/PullLayout.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
+import { hasCommits } from '@/lib/compare'
+import { ownHead } from '@/lib/refs'
 import { formatNumber } from '@/locale'
-import { branches, canSwap, pickBranch, reloadBranches, swapBranches } from '@/stores/compare'
+import { branches, pickBranch, reloadBranches, swapBranches } from '@/stores/compare'
 import { comparison, missingBranch, problem, reloadPull } from '@/stores/pull'
 import { openCompare, openPullKey } from '@/stores/view'
 
@@ -28,9 +30,8 @@ const state = computed(() => {
   if (missingBranch.value) return 'missing'
   if (problem.value) return 'failed'
   const found = comparison.value
-  if (found?.standing === 'identical') return 'same'
-  if (found && !found.ahead) return 'behind'
-  return 'diff'
+  if (!found || hasCommits(found)) return 'diff'
+  return found.standing === 'identical' ? 'same' : 'behind'
 })
 
 // The branches to pick from, the latest pushed first, but the base.
@@ -94,7 +95,7 @@ useMain(page)
             }}
           </p>
           <UButton
-            v-if="canSwap(comparison.ref.repo, comparison.ref.head)"
+            v-if="ownHead(comparison.ref.repo, comparison.ref.head)"
             color="neutral"
             variant="outline"
             icon="i-octicon-arrow-switch-16"

@@ -1,7 +1,7 @@
 // The parts of a pull request beside its diff: each one's icon, and what the strip, the phone's bar and its heading say
 // of it. Two branches compared have them all but the conversation. And on a narrow screen, the sheet that takes the
 // column's place, so anything on the page can show a part.
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watchEffect } from 'vue'
 
 import { CHECK_LOOKS } from '@/components/looks'
 import { columnOpen } from '@/components/pull/column'
@@ -70,3 +70,8 @@ export const parts = computed(() => {
   return shown.map((part) => ({ part, icon: ICONS[part], ...facts[part] }))
 })
 export type Part = (typeof parts.value)[number]
+
+// A part the page hasn't, as two branches compared haven't the conversation, shows the files instead.
+watchEffect(() => {
+  if (!parts.value.some((each) => each.part === pullPart.value)) pullPart.value = 'files'
+})

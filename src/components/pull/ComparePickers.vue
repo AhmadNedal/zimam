@@ -8,13 +8,14 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BranchPicker from '@/components/pull/BranchPicker.vue'
-import { canSwap, swapBranches } from '@/stores/compare'
+import { ownHead } from '@/lib/refs'
+import { swapBranches } from '@/stores/compare'
 import { openCompare } from '@/stores/view'
 
 const { t } = useI18n()
 const swappable = computed(() => {
   const address = openCompare.value
-  return !!address?.base && !!address.head && canSwap(address.repo, address.head)
+  return !!address?.base && !!address.head && ownHead(address.repo, address.head)
 })
 </script>
 
