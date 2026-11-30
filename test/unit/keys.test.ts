@@ -52,20 +52,41 @@ describe('useKeys', () => {
     expect(views.mock.calls.map((call) => call[1])).toEqual([0, 8])
   })
 
-  it("takes a Latin sign from another layout by where it is, as Arabic's Shift and [ types <, and not elsewhere", () => {
-    const steps: string[] = []
-    answering({ layers: [() => steps.push('down'), () => steps.push('up')] })
-    // An Arabic layout: its letter keys say so, and it puts { and } on V and C.
+  it("takes another layout's key by where it is first, as Arabic's Shift and [ types <, then by what it types", () => {
+    const calls: string[] = []
+    answering({ layers: [() => calls.push('down'), () => calls.push('up')], search: () => calls.push('search') })
+    // An Arabic layout: its letter keys say so. It puts { on V, and / on Shift and L.
     press({ key: 'ت', code: 'KeyJ' })
     press({ key: '<', code: 'BracketLeft', shiftKey: true })
     press({ key: '>', code: 'BracketRight', shiftKey: true })
     press({ key: '{', code: 'KeyV', shiftKey: true })
-    expect(steps).toEqual(['down', 'up'])
-    // A Latin layout that puts { where another key is, as Dvorak does.
+    press({ key: '/', code: 'KeyL', shiftKey: true })
+    expect(calls).toEqual(['down', 'up', 'down', 'search'])
+    // A Latin layout that puts { and / where other keys are, as Dvorak does.
     press(j)
     press({ key: '{', code: 'Minus', shiftKey: true })
-    press({ key: '?', code: 'BracketLeft', shiftKey: true })
-    expect(steps).toEqual(['down', 'up', 'down'])
+    press({ key: '/', code: 'BracketLeft' })
+    expect(calls.slice(4)).toEqual(['down', 'search'])
+  })
+
+  it("learns the layout from letters alone, so a Latin layout's signs stay what it types", () => {
+    const calls: string[] = []
+    answering({
+      settings: () => calls.push('settings'),
+      help: () => calls.push('help'),
+      search: () => calls.push('search'),
+      views: () => calls.push('view'),
+    })
+    press(j)
+    // AZERTY types , and ? on M, and & where 1 is.
+    press({ key: ',', code: 'KeyM' })
+    press({ key: '?', code: 'KeyM', shiftKey: true })
+    press({ key: '&', code: 'Digit1' })
+    // German types @ with AltGr, and - where / is; Turkish types ı on I.
+    press({ key: '@', code: 'KeyQ', ctrlKey: true, altKey: true })
+    press({ key: 'ı', code: 'KeyI' })
+    press({ key: '-', code: 'Slash' })
+    expect(calls).toEqual(['settings', 'help'])
   })
 
   it('takes a key from another layout by where it is: ت is j, ؟ is ?', () => {

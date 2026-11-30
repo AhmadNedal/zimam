@@ -116,33 +116,42 @@ const SIGNS: Record<string, [string, string]> = {
   Period: ['.', '>'],
 }
 
-// Whether the layout puts Latin letters on the letter keys. Any letter key pressed says, typing too; before one is, the
-// browser says where it can.
+// Whether the layout's letters are Latin. A letter typed on a letter key says, as the reader types anywhere; a sign
+// there, as AZERTY's `,` on M, or a key held with Ctrl, ⌘ or Alt, says nothing. Before a letter, the browser says where
+// it can.
 let latin = true
+const isLatin = (letter: string) => /^\p{Script=Latin}$/u.test(letter)
 function learnLayout(event: KeyboardEvent) {
-  if (/^Key[A-Z]$/.test(event.code) && event.key.length === 1) latin = /^[a-z]$/i.test(event.key)
+  if (!modified(event) && /^Key[A-Z]$/.test(event.code) && /^\p{L}$/u.test(event.key)) latin = isLatin(event.key)
 }
 type LayoutMap = { get: (code: string) => string | undefined }
 const keyboard = (globalThis.navigator as { keyboard?: { getLayoutMap?: () => Promise<LayoutMap> } } | undefined)
   ?.keyboard
 keyboard
   ?.getLayoutMap?.()
-  .then((map) => (latin = /^[a-z]$/i.test(map.get('KeyJ') ?? 'j')))
+  .then((map) => (latin = isLatin(map.get('KeyJ') ?? 'j')))
   .catch(() => {})
 
-/**
- * The key's name. A Latin layout says what the key is, so `j` is wherever the layout puts it. Another layout says only
- * where it is, so `j` is the key a Latin layout puts there: an Arabic layout's ت. That goes for its signs too, even the
- * Latin ones it puts elsewhere: Arabic's Shift and `[` types `<`, and is `{`.
- */
-function nameOf(event: KeyboardEvent): string {
-  const { key, code, shiftKey } = event
-  const byPlace = !latin && (/^Key[A-Z]$/.test(code) || code in SIGNS)
-  if (!byPlace && key.length === 1 && key >= '!' && key <= '~') return key
+/** The Latin layout's key at the key's place: `j` for KeyJ, `{` for Shift and BracketLeft. Null for a key elsewhere. */
+function placed({ code, shiftKey }: KeyboardEvent): string | null {
   if (/^Key[A-Z]$/.test(code)) return shiftKey ? code[3] : code[3].toLowerCase()
   if (/^Digit\d$/.test(code)) return code[5]
-  if (code in SIGNS) return SIGNS[code][shiftKey ? 1 : 0]
-  return key
+  return code in SIGNS ? SIGNS[code][shiftKey ? 1 : 0] : null
+}
+
+/**
+ * The key's names, the first first. A Latin layout says what the key is, so `j` is wherever the layout puts it.
+ * Another layout says first where it is, so `j` is the key a Latin layout puts there, an Arabic layout's ت, and `{` is
+ * Arabic's Shift and `[`, which types `<`. Then what it types, for a Latin sign it puts on another key: Arabic's `/` on
+ * Shift and L.
+ */
+function namesOf(event: KeyboardEvent): string[] {
+  const { key } = event
+  const typed = key.length === 1 && key >= '!' && key <= '~' ? key : null
+  const place = placed(event)
+  if (latin) return [typed ?? place ?? key]
+  const names = [place, typed].filter((name) => name !== null)
+  return names.length ? [...new Set(names)] : [key]
 }
 
 /** Whether a key comes with Ctrl, ⌘ or Alt: then it's the browser's or the system's. Shift makes a capital. */
@@ -196,14 +205,14 @@ addEventListener('keydown', (event) => {
     layer.level === 'focus'
       ? !!target && !!layer.root?.value?.contains(target)
       : !holder || inside(layer) || (layer.level === 'app' && hostsPart)
-  const name = nameOf(event)
   const asked = LEVELS.flatMap((level) => layers.filter((layer) => layer.level === level).toReversed())
-  for (const layer of asked) {
-    const handler = layer.keys.get(name)
-    if (!handler || !answers(layer) || handler(event) === false) continue
-    event.preventDefault()
-    return
-  }
+  for (const name of namesOf(event))
+    for (const layer of asked) {
+      const handler = layer.keys.get(name)
+      if (!handler || !answers(layer) || handler(event) === false) continue
+      event.preventDefault()
+      return
+    }
 })
 
 /** The step an arrow key takes through a list: one down or up, or to its start or end. Null for any other key. */
