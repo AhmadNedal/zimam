@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { areaReader, covers, foldersAround, frameworksOf, ruleFor, type Folder } from '@/lib/areas'
+import { areaReader, covers, foldersAround, frameworksOf, needsFolders, ruleFor, type Folder } from '@/lib/areas'
 import type { AreaRule } from '@/types'
 
 const folder = (files: string[], manifests: Record<string, string> = {}, folders: string[] = []): Folder => ({
@@ -143,7 +143,10 @@ describe('a file’s area', () => {
       { repo: 'acme/web', pattern: 'apps/web/ui/**', area: 'frontend' },
       { repo: 'acme/web', pattern: '/README.md', area: 'config' },
     ])
-    expect(place('apps/web/routes.ts')).toEqual({ area: 'backend', why: { by: 'rule', pattern: 'apps/web/**' } })
+    expect(place('apps/web/routes.ts')).toEqual({
+      area: 'backend',
+      why: { by: 'rule', rule: { repo: 'acme/web', pattern: 'apps/web/**', area: 'backend' } },
+    })
     expect(place('apps/web/ui/button.test.ts').area).toBe('frontend')
     expect(place('README.md').area).toBe('config')
     expect(place('docs/README.md').area).toBe('docs')
@@ -159,6 +162,8 @@ describe('a file’s area', () => {
     expect(place('vendor/lib/jquery.js')).toEqual({ area: null, why: { by: 'vendored' } })
     expect(place('vendor/own/helpers.ts').area).toBe('code')
     expect(place('notes/sample.ts').area).toBe('docs')
+    // Unset, documentation keeps a path from saying docs.
+    expect(reader({}, [], 'docs/** -linguist-documentation')('docs/src/Button.tsx').area).toBe('frontend')
   })
 })
 
@@ -195,16 +200,28 @@ describe('a rule for a file', () => {
     expect(covers('/README.md', 'README.md')).toBe(true)
     expect(covers('/README.md', 'docs/README.md')).toBe(false)
   })
+
+  it('keeps the signs in a folder’s name, as a route’s `[slug]`, as they are', () => {
+    for (const path of ['app/blog/[slug]/page.tsx', 'src/routes/[...all]/+page.svelte', '#notes/a.md', 'a/b*c/d.ts'])
+      expect(covers(ruleFor(path), path)).toBe(true)
+    expect(covers(ruleFor('app/blog/[slug]/page.tsx'), 'app/blog/s/page.tsx')).toBe(false)
+  })
 })
 
 describe('the folders around the changed files', () => {
+  it('are read only for files the projects around them may place', () => {
+    expect(needsFolders('app/models/book.rb')).toBe(true)
+    expect(needsFolders('app/books.json')).toBe(true)
+    expect(needsFolders('config/books.json')).toBe(false)
+    expect(needsFolders('README.md')).toBe(false)
+    expect(needsFolders('src/app.test.ts')).toBe(false)
+    expect(needsFolders('public/logo.svg')).toBe(false)
+    expect(needsFolders('node_modules/x/index.js')).toBe(false)
+  })
+
   it('are each folder a path is in, up to four deep, but vendored ones', () => {
-    expect([...foldersAround(['a/b/c/d/e/f.ts', 'node_modules/x/y.js', 'README.md'])].toSorted()).toEqual([
-      '',
-      'a/',
-      'a/b/',
-      'a/b/c/',
-      'a/b/c/d/',
-    ])
+    expect(foldersAround('a/b/c/d/e/f.ts')).toEqual(['a/b/c/d/', 'a/b/c/', 'a/b/', 'a/', ''])
+    expect(foldersAround('node_modules/x/y.js')).toEqual([''])
+    expect(foldersAround('README.md')).toEqual([''])
   })
 })

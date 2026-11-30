@@ -11,7 +11,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { setLook } from '@/components/motion'
-import { areaName } from '@/components/pull/areas'
+import { areaName, patternName } from '@/components/pull/areas'
 import { areaColor } from '@/components/pull/looks'
 import SettingChoice from '@/components/SettingChoice.vue'
 import { badPatterns } from '@/lib/generated'
@@ -178,7 +178,7 @@ async function upload(event: Event) {
                 <span class="swatch" :style="{ '--swatch': areaColor(rule.area) }" />
                 <span class="min-w-0 flex-1">
                   <span class="block truncate font-mono text-[12px] text-highlighted" dir="ltr">{{
-                    rule.pattern
+                    patternName(rule.pattern)
                   }}</span>
                   <span class="block truncate text-[12px] text-muted"
                     >{{ areaName(rule.area) }} · <bdi>{{ rule.repo }}</bdi></span
@@ -189,7 +189,7 @@ async function upload(event: Event) {
                   color="neutral"
                   variant="ghost"
                   size="xs"
-                  :aria-label="t('settings.pull.areas.remove', { pattern: rule.pattern, repo: rule.repo })"
+                  :aria-label="t('settings.pull.areas.remove', { pattern: patternName(rule.pattern), repo: rule.repo })"
                   @click="dropRule(rule)"
                 />
               </li>

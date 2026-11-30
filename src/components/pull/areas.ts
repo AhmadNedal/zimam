@@ -1,5 +1,5 @@
 // What the page says of an area and of why a file is in it, and a file's area tag, which opens the card that says it.
-import type { Placed } from '@/lib/areas'
+import type { Placed, Side } from '@/lib/areas'
 import { formatPath, i18n } from '@/locale'
 import { areaCard, toggleAreaCard } from '@/stores/areas'
 import type { Area } from '@/types'
@@ -8,11 +8,12 @@ const { t } = i18n.global
 
 export const areaName = (area: Area) => t(`areas.names.${area}`)
 
-/** The areas a framework's own rules place files in. */
-type Side = 'frontend' | 'backend' | 'mobile' | 'code' | 'config'
+/** A rule's pattern as the reader reads it: without the backslashes that keep signs in folders' names as they are. */
+export const patternName = (pattern: string) => pattern.replace(/\\(.)/g, '$1')
 
-/** What a file's area is called, or what it is when it's in none, as a tag beside it says. */
-export const placeName = ({ area }: Placed) => (area ? areaName(area) : t('areas.vendoredTag'))
+/** What a file's area is called, or what it is when it's in none, as its tag says. */
+export const placeName = ({ area, why }: Placed) =>
+  area ? areaName(area) : t(why.by === 'generated' ? 'pull.generatedTag' : 'areas.vendoredTag')
 
 // A reason is said once in each language: every file's header and row says it again whenever the files change.
 const said = new WeakMap<Placed, { locale: string; text: string }>()
@@ -30,7 +31,7 @@ export function reasonOf(placed: Placed): string {
 function say({ area, why }: Placed): string {
   switch (why.by) {
     case 'rule':
-      return t('areas.why.rule', { pattern: formatPath(why.pattern) })
+      return t('areas.why.rule', { pattern: formatPath(patternName(why.rule.pattern)) })
     case 'attribute':
       return t('areas.why.attribute', { attribute: formatPath(why.attribute) })
     case 'testName':

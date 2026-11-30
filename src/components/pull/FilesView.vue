@@ -34,7 +34,7 @@ import {
   filesCapped,
   filesState,
   freshFile,
-  onlyAreas,
+  onlyArea,
   pull,
   subject,
   scope,
@@ -124,7 +124,7 @@ onBeforeUnmount(() => clearTimeout(growing))
 // Narrowed to an area, or back to all of them, the diff keeps the file being read where it was, and the files after it
 // mount a batch at a time again. Asked before the diff is drawn anew, while the file is still where the reader left it.
 watch(
-  onlyAreas,
+  onlyArea,
   () => {
     const back = notePlace()
     const at = shownFiles.value.findIndex((file) => file.path === activeFile.value)

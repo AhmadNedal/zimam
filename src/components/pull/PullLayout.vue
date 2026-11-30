@@ -20,7 +20,7 @@ import PartMark from '@/components/pull/PartMark.vue'
 import { fileFilter, parts, pickPart, sheetOpen, showPart } from '@/components/pull/parts'
 import { foldAll } from '@/components/pull/tree'
 import { formatNumber, sides } from '@/locale'
-import { onlyAreas, showAllChanges, stepCommits } from '@/stores/pull'
+import { onlyArea, showAllChanges, stepCommits } from '@/stores/pull'
 import { stepLayer } from '@/stores/stack'
 import { large } from '@/stores/ui'
 import { pullPart } from '@/stores/view'
@@ -37,8 +37,8 @@ useKeys({
   allChanges: showAllChanges,
   folders: [() => foldFolders(true), () => foldFolders(false)],
   widen: () => {
-    if (!onlyAreas.value) return false
-    onlyAreas.value = null
+    if (!onlyArea.value) return false
+    onlyArea.value = null
   },
   search: async () => {
     showPart('files')

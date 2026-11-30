@@ -72,7 +72,9 @@ export function patternTest(pattern: string): RegExp | null {
   let source = ''
   for (let index = 0; index < glob.length; index++) {
     const char = glob[index]
-    if (char === '*' && glob[index + 1] === '*') {
+    // A backslash keeps the sign after it as it is, as Git reads it: `\[slug]` is a folder's name, not a range.
+    if (char === '\\' && index + 1 < glob.length) source += glob[++index].replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+    else if (char === '*' && glob[index + 1] === '*') {
       const slash = glob[index + 2] === '/'
       source += slash ? '(?:.*/)?' : '.*'
       index += slash ? 2 : 1

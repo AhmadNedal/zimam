@@ -13,14 +13,13 @@ import { areaName, reasonOf } from '@/components/pull/areas'
 import { areaColor, tickLook } from '@/components/pull/looks'
 import { activeFile, showFile } from '@/components/pull/navigation'
 import { formatNumber } from '@/locale'
-import { counted, leftOut, openedAreas, ranked, showOnly, type Share } from '@/stores/areas'
-import { areasState, canTick, filesState, onlyAreas, toggleViewed, viewedState } from '@/stores/pull'
+import { counted, leftOut, openedAreas, ranked, type Share } from '@/stores/areas'
+import { areasState, canTick, filesState, onlyArea, showOnly, toggleViewed, viewedState } from '@/stores/pull'
 import type { Area } from '@/types'
 
 const { t } = useI18n()
 
 const widest = computed(() => Math.max(1, ...ranked.value.map((share) => share.lines)))
-const picked = (area: Area) => onlyAreas.value?.size === 1 && onlyAreas.value.has(area)
 
 function toggleOpen(area: Area) {
   if (openedAreas.has(area)) openedAreas.delete(area)
@@ -48,7 +47,7 @@ function onKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div v-if="filesState === 'loading' || (areasState === 'reading' && !counted.files)" class="space-y-3 p-4">
+  <div v-if="filesState === 'loading' || areasState === 'reading'" class="space-y-3 p-4">
     <span class="sr-only">{{ t('areas.reading') }}</span>
     <USkeleton class="h-4 w-2/3" />
     <USkeleton class="h-2" />
@@ -78,7 +77,7 @@ function onKey(event: KeyboardEvent) {
       <li v-for="share in ranked" :key="share.area">
         <div
           class="group relative flex items-start gap-1 py-2 ps-1 pe-4 transition-colors hover:bg-elevated/60"
-          :class="picked(share.area) && 'picked'"
+          :class="onlyArea === share.area && 'picked'"
         >
           <button
             type="button"
@@ -99,7 +98,7 @@ function onKey(event: KeyboardEvent) {
             data-row
             :data-area="share.area"
             class="cover flex min-w-0 flex-1 flex-col gap-1.5 text-start"
-            :aria-pressed="picked(share.area)"
+            :aria-pressed="onlyArea === share.area"
             :aria-label="
               t('areas.rowLabel', { area: areaName(share.area), lines: linesOf(share), files: filesOf(share) })
             "

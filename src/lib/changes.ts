@@ -129,6 +129,27 @@ export async function readTexts(gh: GitHub, repo: string, batch: string[]): Prom
   })
 }
 
+/**
+ * The texts at `commit:path` expressions, however many, by expression: null for a file that's binary, too long or not
+ * there. Those GitHub couldn't give are left out.
+ */
+export async function readAllTexts(
+  gh: GitHub,
+  repo: string,
+  expressions: string[],
+): Promise<Map<string, string | null>> {
+  const found = new Map<string, string | null>()
+  for (let start = 0; start < expressions.length; start += BLOBS_PER_READ) {
+    const batch = expressions.slice(start, start + BLOBS_PER_READ)
+    const answers = await readTexts(gh, repo, batch)
+    batch.forEach((at, index) => {
+      const { content } = answers[index]
+      if (!('failed' in content)) found.set(at, 'text' in content ? content.text : null)
+    })
+  }
+  return found
+}
+
 /** The files' versions at `commit:path` expressions, without their texts, by expression: those GitHub could give. */
 export async function readVersions(gh: GitHub, repo: string, expressions: string[]): Promise<Map<string, string>> {
   const found = new Map<string, string>()
@@ -155,7 +176,7 @@ export interface Listing {
 
 /**
  * The folders at `commit:folder/` expressions, by expression: null where there's no such folder. The root is
- * `commit:`. A read that fails leaves its folders out.
+ * `commit:`. Those GitHub couldn't give are left out.
  */
 export async function readListings(
   gh: GitHub,
@@ -166,7 +187,9 @@ export async function readListings(
   const found = new Map<string, Listing | null>()
   for (let start = 0; start < expressions.length; start += BLOBS_PER_READ) {
     const batch = expressions.slice(start, start + BLOBS_PER_READ)
-    const trees = await readObjects<Tree>(gh, repo, batch, '... on Tree { entries { name type } }')
+    const trees = await readObjects<Tree>(gh, repo, batch, '... on Tree { entries { name type } }').catch(() =>
+      batch.map(() => 'failed' as const),
+    )
     batch.forEach((at, index) => {
       const tree = trees[index]
       if (tree === 'failed') return

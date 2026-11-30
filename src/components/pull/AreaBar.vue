@@ -8,8 +8,8 @@ import { useI18n } from 'vue-i18n'
 import { areaName } from '@/components/pull/areas'
 import { areaColor } from '@/components/pull/looks'
 import { formatShare } from '@/locale'
-import { counted, shares, showOnly } from '@/stores/areas'
-import { onlyAreas } from '@/stores/pull'
+import { counted, shares } from '@/stores/areas'
+import { onlyArea, showOnly } from '@/stores/pull'
 
 const { t } = useI18n()
 
@@ -45,7 +45,7 @@ const shareOf = (size: number) => formatShare(size, whole.value)
             share: shareOf(part.size),
           })
         "
-        :aria-pressed="!!onlyAreas?.has(part.area)"
+        :aria-pressed="onlyArea === part.area"
         @click="showOnly(part.area)"
       >
         <span
@@ -53,7 +53,7 @@ const shareOf = (size: number) => formatShare(size, whole.value)
           :class="[
             index === 0 && 'rounded-s-full',
             index === parts.length - 1 && 'rounded-e-full',
-            onlyAreas && !onlyAreas.has(part.area) && 'opacity-25',
+            onlyArea && onlyArea !== part.area && 'opacity-25',
           ]"
           :style="{ backgroundColor: areaColor(part.area) }"
         />

@@ -10,11 +10,8 @@ import type { Area, AreaRule } from '@/types'
 
 import { attributeTest, patternTest } from './generated'
 
-/** The areas that set a project up rather than make it, which share a look. */
-export const SETUP: ReadonlySet<Area> = new Set(['deps', 'ci', 'infra', 'config'])
-
 /** The frameworks a project's folder can show, the first that places a file deciding. */
-export const FRAMEWORKS = [
+const FRAMEWORKS = [
   'rails',
   'laravel',
   'phoenix',
@@ -37,14 +34,14 @@ export const FRAMEWORKS = [
   'python',
   'server',
 ] as const
-export type Framework = (typeof FRAMEWORKS)[number]
+type Framework = (typeof FRAMEWORKS)[number]
 
 /**
  * Why a file is in its area, for the reader to judge it by. `where` names what a rule matched: a folder, with its
  * slash, or the kind of file, as `*.tsx`.
  */
-export type Reason =
-  | { by: 'rule'; pattern: string }
+type Reason =
+  | { by: 'rule'; rule: AreaRule }
   | { by: 'attribute'; attribute: string }
   | { by: 'generated' }
   | { by: 'vendored' }
@@ -58,6 +55,9 @@ export type Reason =
   | { by: 'project'; framework: Framework; root: string }
   /** Script or style in a project whose server code is in another language. */
   | { by: 'browser'; framework: Framework }
+
+/** The areas a framework's own rules place files in. */
+export type Side = Extract<Area, 'frontend' | 'backend' | 'mobile' | 'code' | 'config'>
 
 /** A file's area, or null for one left out of the areas, as vendored code: and why. */
 export interface Placed {
@@ -78,7 +78,9 @@ export type Folders = ReadonlyMap<string, Folder>
  */
 export function ruleFor(path: string) {
   const at = path.lastIndexOf('/')
-  return at < 0 ? `/${path}` : `${path.slice(0, at)}/**`
+  // Signs a pattern reads, as Next's `[slug]`, and a `#` that would make it a comment, are kept as they are.
+  const plain = (at < 0 ? path : path.slice(0, at)).replace(/[[\]*?{}\\]|^#/g, '\\$&')
+  return at < 0 ? `/${plain}` : `${plain}/**`
 }
 
 /** Whether a rule's pattern covers a path, as the reader matches it. */
@@ -220,7 +222,7 @@ const FRAMEWORK_CONFIG = new RegExp(String.raw`\.config\.[cm]?[jt]s$|${TOOLING.s
 // --- Frameworks, by the names in a project's folder and its manifests --------------------------------------------------
 
 /** The manifests whose texts say a project's framework. */
-export const MANIFESTS = [
+const MANIFESTS = [
   'package.json',
   'Gemfile',
   'composer.json',
@@ -324,7 +326,7 @@ const mayBeProject = (folder: Folder) =>
  * under the match the file is in. A rule without a test takes the rest of the project, but data files, which a
  * project's code doesn't decide.
  */
-type Rule = [test: RegExp | null, area: Area, where?: string]
+type Rule = [test: RegExp | null, area: Side, where?: string]
 
 const RULES: Record<Framework, Rule[]> = {
   rails: [
@@ -514,8 +516,48 @@ function testReason(path: string): Reason {
 
 const as = (area: Area, why: Reason): Placed => ({ area, why })
 
+/**
+ * What a path alone says of its file's area, once the reader's rules and .gitattributes have nothing to say: its area,
+ * or that the projects around it decide, as for code, or may, as for a data file. `rspec`: whether spec/ holds tests.
+ * `docs`: whether a path may say docs, which .gitattributes can deny.
+ */
+function byPath(path: string, rspec: boolean, docs: boolean): Placed | 'code' | 'format' {
+  const code = CODE.test(path)
+  if (CI.test(path)) return as('ci', { by: 'ci' })
+  if (DEPS.test(path)) return as('deps', { by: 'deps' })
+  const docsFolder = /^[Dd]ocs?\//.test(path)
+  const testFile = TEST_NAMES.test(path) || TEST_PYTHON.test(path) || TEST_CONFIGS.test(path)
+  if ((testFile || TEST_FOLDERS.test(path)) && !/(^|\/)src\/main\//.test(path) && (testFile || !docsFolder))
+    return as('tests', testReason(path))
+  if (SPEC.test(path) && (rspec || RSPEC_HELPERS.test(path))) return as('tests', { by: 'rspec' })
+  if (DATABASE.test(path)) return as('database', { by: 'database' })
+  if (docs && DOC_NAMES.test(path) && !code) return as('docs', { by: 'docsName' })
+  const content = CONTENT.exec(path)?.[2]
+  if (content && !code && !MARKUP.test(path) && !ASSETS.test(path))
+    return as('data', { by: 'content', folder: `${content}/` })
+  if (docs && DOCS.test(path) && (!code || SHOWN_CODE.test(path))) return as('docs', { by: 'docs' })
+  if (TRANSLATIONS.test(path)) return as('translations', { by: 'translations' })
+  if (INFRA.test(path)) return as('infra', { by: 'infra' })
+  if (API_SPECS.test(path)) return as('backend', { by: 'apiSpec' })
+  if (ASSETS.test(path)) return as('assets', { by: 'assets' })
+  if (DATA_FILES.test(path)) return as('data', { by: 'data' })
+  if (SCRIPTS.test(path)) return as('config', { by: 'config' })
+  if (code || MARKUP.test(path)) return 'code'
+  if (CONFIG.test(path)) return as('config', { by: 'config' })
+  if (DATA_FOLDERS.test(path)) return as('data', { by: 'data' })
+  if (!path.includes('/') && /\.(json|ya?ml|toml)$/.test(path)) return as('config', { by: 'config' })
+  if (FORMATS.test(path)) return 'format'
+  return as('code', { by: 'unplaced' })
+}
+
+/**
+ * Whether the projects around a path may decide its area, so the folders it's in are worth reading: not where its path
+ * says, nor for vendored code. Spec files may be RSpec's, which the folders say.
+ */
+export const needsFolders = (path: string) => !VENDORED.test(path) && typeof byPath(path, false, true) === 'string'
+
 /** What reads each file's area in a repository: what the files around them say, and the rules the reader set. */
-export interface Ground {
+interface Ground {
   folders: Folders
   /** The repository's .gitattributes, for Linguist's `linguist-documentation` and `linguist-vendored`. */
   attributes: string | null
@@ -527,9 +569,9 @@ export interface Ground {
  * .gitattributes, what the path says, then for code the projects around it.
  */
 export function areaReader({ folders, attributes, rules }: Ground) {
-  const own = rules.flatMap(({ pattern, area }) => {
-    const test = patternTest(pattern)
-    return test ? [{ test, area, pattern }] : []
+  const own = rules.flatMap((rule) => {
+    const test = patternTest(rule.pattern)
+    return test ? [{ test, rule }] : []
   })
   const documentation = attributeTest(attributes, 'linguist-documentation')
   const vendored = attributeTest(attributes, 'linguist-vendored')
@@ -544,48 +586,22 @@ export function areaReader({ folders, attributes, rules }: Ground) {
   )
 
   const place = (path: string): Placed => {
-    const rule = own.findLast(({ test }) => test.test(path))
-    if (rule) return { area: rule.area, why: { by: 'rule', pattern: rule.pattern } }
+    const rule = own.findLast(({ test }) => test.test(path))?.rule
+    if (rule) return { area: rule.area, why: { by: 'rule', rule } }
     const said = vendored(path)
     if (said) return { area: null, why: { by: 'attribute', attribute: 'linguist-vendored' } }
-    if (documentation(path)) return { area: 'docs', why: { by: 'attribute', attribute: 'linguist-documentation' } }
+    const documented = documentation(path)
+    if (documented) return { area: 'docs', why: { by: 'attribute', attribute: 'linguist-documentation' } }
     if (said === null && VENDORED.test(path)) return { area: null, why: { by: 'vendored' } }
-    const code = CODE.test(path)
-    if (CI.test(path)) return as('ci', { by: 'ci' })
-    if (DEPS.test(path)) return as('deps', { by: 'deps' })
-    const docsFolder = /^[Dd]ocs?\//.test(path)
-    const testFile = TEST_NAMES.test(path) || TEST_PYTHON.test(path) || TEST_CONFIGS.test(path)
-    if ((testFile || TEST_FOLDERS.test(path)) && !/(^|\/)src\/main\//.test(path) && (testFile || !docsFolder))
-      return as('tests', testReason(path))
-    if (SPEC.test(path) && (rspec || RSPEC_HELPERS.test(path))) return as('tests', { by: 'rspec' })
-    if (DATABASE.test(path)) return as('database', { by: 'database' })
-    if (DOC_NAMES.test(path) && !code) return as('docs', { by: 'docsName' })
-    const content = CONTENT.exec(path)?.[2]
-    if (content && !code && !MARKUP.test(path) && !ASSETS.test(path))
-      return as('data', { by: 'content', folder: `${content}/` })
-    if (DOCS.test(path) && (!code || SHOWN_CODE.test(path))) return as('docs', { by: 'docs' })
-    if (TRANSLATIONS.test(path)) return as('translations', { by: 'translations' })
-    if (INFRA.test(path)) return as('infra', { by: 'infra' })
-    if (API_SPECS.test(path)) return as('backend', { by: 'apiSpec' })
-    if (ASSETS.test(path)) return as('assets', { by: 'assets' })
-    if (DATA_FILES.test(path)) return as('data', { by: 'data' })
-    if (SCRIPTS.test(path)) return as('config', { by: 'config' })
-    if (code || MARKUP.test(path)) {
-      const placed = placeCode(path, projects)
-      const read = placed.why.by === 'framework' || placed.why.by === 'project' || placed.why.by === 'browser'
-      // A framework's own reading comes before config's names, which Rails' config/*.rb would otherwise take.
-      if (CONFIG.test(path) && (!read || (placed.area !== 'config' && FRAMEWORK_CONFIG.test(path))))
-        return as('config', { by: 'config' })
-      return placed
-    }
-    if (CONFIG.test(path)) return as('config', { by: 'config' })
-    if (DATA_FOLDERS.test(path)) return as('data', { by: 'data' })
-    if (!path.includes('/') && /\.(json|ya?ml|toml)$/.test(path)) return as('config', { by: 'config' })
-    if (FORMATS.test(path)) {
-      const placed = placeCode(path, projects)
-      return placed.why.by === 'unplaced' ? as('data', { by: 'data' }) : placed
-    }
-    return as('code', { by: 'unplaced' })
+    const decided = byPath(path, rspec, documented !== false)
+    if (typeof decided === 'object') return decided
+    const placed = placeCode(path, projects)
+    if (decided === 'format') return placed.why.by === 'unplaced' ? as('data', { by: 'data' }) : placed
+    const read = placed.why.by === 'framework' || placed.why.by === 'project' || placed.why.by === 'browser'
+    // A framework's own reading comes before config's names, which Rails' config/*.rb would otherwise take.
+    if (CONFIG.test(path) && (!read || (placed.area !== 'config' && FRAMEWORK_CONFIG.test(path))))
+      return as('config', { by: 'config' })
+    return placed
   }
 
   const placed = new Map<string, Placed>()
@@ -596,14 +612,10 @@ export function areaReader({ folders, attributes, rules }: Ground) {
   }
 }
 
-/** The folders whose listings tell the areas of these paths: each folder they're in, up to four deep. */
-export function foldersAround(paths: Iterable<string>): Set<string> {
-  const found = new Set<string>()
-  for (const path of paths)
-    for (const folder of foldersAbove(path))
-      if (folder.split('/').length <= 5 && !VENDORED.test(folder)) found.add(folder)
-  return found
-}
+/** The folders whose listings tell a path's area: each folder it's in, up to four deep. */
+export const foldersAround = (path: string) =>
+  [...foldersAbove(path)].filter((folder) => folder.split('/').length <= 5 && !VENDORED.test(folder))
 
-/** The manifests in a folder whose texts tell its frameworks. */
-export const manifestsIn = (listing: { files: string[] }) => listing.files.filter((name) => MANIFESTS.includes(name))
+/** The manifests in a folder whose texts tell its frameworks: none in a folder that isn't there. */
+export const manifestsIn = (listing: Listing | null | undefined) =>
+  listing?.files.filter((name) => MANIFESTS.includes(name)) ?? []

@@ -8,17 +8,7 @@ import { columnOpen } from '@/components/pull/column'
 import { isPost } from '@/lib/pull'
 import type { PullPart } from '@/lib/refs'
 import { shares } from '@/stores/areas'
-import {
-  areasState,
-  freshCounts,
-  pageParts,
-  pull,
-  runs,
-  shownEntries,
-  shownFiles,
-  subject,
-  viewed,
-} from '@/stores/pull'
+import { freshCounts, pageParts, pull, runs, shownEntries, shownFiles, subject, viewed } from '@/stores/pull'
 import { openStack, stackOnScreen, viewedIn } from '@/stores/stack'
 import { large } from '@/stores/ui'
 import { pullPart } from '@/stores/view'
@@ -89,7 +79,7 @@ export const parts = computed(() => {
       fresh: 0,
       alert: checks && checks !== 'success' ? CHECK_LOOKS[checks] : null,
     },
-    areas: { ...none, count: areasState.value === 'reading' ? null : shares.value.length || null, fresh: 0 },
+    areas: { ...none, count: shares.value.length || null, fresh: 0 },
     stack: {
       ...none,
       count: openStack.value?.layers.length ?? null,

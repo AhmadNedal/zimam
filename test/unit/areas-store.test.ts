@@ -4,9 +4,9 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Changes, Listing } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
-import { countAs, leftOut, ranked, showOnly } from '@/stores/areas'
+import { countAs, leftOut, ranked } from '@/stores/areas'
 import { client, items, repos } from '@/stores/data'
-import { areasState, listedFiles, onlyAreas, refreshPull, shownFiles, widenFor } from '@/stores/pull'
+import { areasState, listedFiles, onlyArea, refreshPull, revealFile, shownFiles, showOnly } from '@/stores/pull'
 import { settings } from '@/stores/settings'
 import { openPull, pullScope } from '@/stores/view'
 import type { Repo } from '@/types'
@@ -21,8 +21,11 @@ const github = vi.hoisted(() => ({
   manifests: new Map<string, string>(),
   listed: [] as string[],
   listingsFail: false,
-  // A read of listings held until let go.
+  // Folders GitHub can't give.
+  unreadable: new Set<string>(),
+  // A read of listings held until let go, and one of a commit's changes.
   hold: null as Promise<void> | null,
+  rangeHold: null as Promise<void> | null,
 }))
 vi.mock('@/lib/pull', async (original) => ({
   ...(await original<typeof import('@/lib/pull')>()),
@@ -41,12 +44,21 @@ vi.mock('@/lib/changes', async (original) => ({
   readTexts: async (_gh: unknown, _repo: string, at: string[]) =>
     at.map((each) => ({ content: { text: github.manifests.get(each) ?? 'a\n' }, version: 'v' })),
   readVersions: async () => [],
+  // A commit changed one file in the server's folder.
+  readRange: async (_gh: unknown, _repo: string, base: string) => {
+    await github.rangeHold
+    return { mergeBase: base, files: [file('server/api/books.ts', 3)], capped: false }
+  },
+  // A read that fails leaves its folders out, as GitHub's answers do.
   readListings: async (_gh: unknown, _repo: string, at: string[]) => {
     github.listed.push(...at)
     await github.hold
-    if (github.listingsFail) throw new Error('network')
-    return new Map(at.map((each) => [each, github.listings.get(each) ?? null]))
+    if (github.listingsFail) return new Map()
+    const readable = at.filter((each) => !github.unreadable.has(each))
+    return new Map(readable.map((each) => [each, github.listings.get(each) ?? null]))
   },
+  readAllTexts: async (_gh: unknown, _repo: string, at: string[]) =>
+    new Map(at.map((each) => [each, github.manifests.get(each) ?? null])),
 }))
 vi.mock('@/lib/checks', async (original) => ({
   ...(await original<typeof import('@/lib/checks')>()),
@@ -83,7 +95,18 @@ function pullAt(head: string): Pull {
     assignees: [],
     requested: [],
     verdicts: [],
-    commits: [],
+    commits: [
+      {
+        oid: 'c1',
+        short: 'c1',
+        headline: 'c1',
+        body: '',
+        parent: 'base',
+        at: '2026-11-30T09:00:00Z',
+        author: { name: '', login: null, avatarUrl: '' },
+        checks: null,
+      },
+    ],
     commitCount: 1,
     files: [],
     entries: [],
@@ -137,6 +160,8 @@ beforeEach(() => {
   client.value = {} as GitHub
   github.heads = ['h1']
   github.listingsFail = false
+  github.unreadable = new Set()
+  github.rangeHold = null
   github.hold = null
   github.changes = new Map([['h1', { mergeBase: 'base', files: FILES, capped: false }]])
   github.listings = new Map([
@@ -160,15 +185,8 @@ describe('the areas of a pull request’s files', () => {
       'test/books.test.ts:tests',
       'pnpm-lock.yaml:-',
     ])
-    // Each folder is read once, at the head.
-    expect(github.listed.toSorted()).toEqual([
-      'h1:',
-      'h1:app/',
-      'h1:app/pages/',
-      'h1:server/',
-      'h1:server/api/',
-      'h1:test/',
-    ])
+    // Each folder of a file the project may place is read once, at the head: not the tests'.
+    expect(github.listed.toSorted()).toEqual(['h1:', 'h1:app/', 'h1:app/pages/', 'h1:server/', 'h1:server/api/'])
     // Largest first, without the generated lockfile.
     expect(ranked.value.map((share) => [share.area, share.lines, share.files.length])).toEqual([
       ['frontend', 30, 1],
@@ -196,6 +214,24 @@ describe('the areas of a pull request’s files', () => {
     expect(github.listed).toContain('h1:')
   })
 
+  it('are read again on a refresh when a read after a push failed, keeping the areas they had', async () => {
+    github.heads = ['h1', 'h2', 'h2']
+    github.changes.set('h2', { mergeBase: 'base', files: FILES, capped: false })
+    github.listings.set('h2:', github.listings.get('h1:')!)
+    github.manifests.set('h2:package.json', github.manifests.get('h1:package.json')!)
+    await opened()
+    github.listingsFail = true
+    await refreshPull()
+    await flushPromises()
+    expect(areasState.value).toBe('paths')
+    expect(areasOf()).toContain('server/api/books.ts:backend')
+    github.listingsFail = false
+    github.listed = []
+    await refreshPull()
+    await flushPromises()
+    expect(github.listed).toContain('h2:')
+  })
+
   it('are read again at a push’s head, keeping the areas they had till then, and not on a refresh without one', async () => {
     github.heads = ['h1', 'h1', 'h2']
     github.changes.set('h2', { mergeBase: 'base', files: [...FILES, file('docs/guide.md')], capped: false })
@@ -215,36 +251,60 @@ describe('the areas of a pull request’s files', () => {
     expect(areasOf()).toContain('docs/guide.md:docs')
     gate.open()
     await flushPromises()
-    expect(github.listed.toSorted()).toEqual([
-      'h2:',
-      'h2:app/',
-      'h2:app/pages/',
-      'h2:docs/',
-      'h2:server/',
-      'h2:server/api/',
-      'h2:test/',
-    ])
+    expect(github.listed.toSorted()).toEqual(['h2:', 'h2:app/', 'h2:app/pages/', 'h2:server/', 'h2:server/api/'])
     expect(areasOf()).toContain('docs/guide.md:docs')
   })
 })
 
+describe('the areas, read in part', () => {
+  it('keep what the folders that could be read say, and say some couldn’t', async () => {
+    github.unreadable = new Set(['h1:server/'])
+    await opened()
+    expect(areasState.value).toBe('paths')
+    expect(areasOf()[0]).toBe('app/pages/index.vue:frontend')
+    expect(listedFiles.value[0].place?.why).toEqual({ by: 'project', framework: 'nuxt', root: '' })
+  })
+
+  it('need no folders where the paths say it all', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: [file('README.md'), file('test/a.test.ts')], capped: false })
+    await opened()
+    expect(github.listed).toEqual([])
+    expect(areasState.value).toBe('ready')
+    expect(areasOf()).toEqual(['test/a.test.ts:tests', 'README.md:docs'])
+  })
+})
+
 describe('narrowing the files to an area', () => {
+  it('lasts while another commit’s files load, as that commit has some of its files', async () => {
+    await opened()
+    showOnly('backend')
+    const gate = held()
+    github.rangeHold = gate.promise
+    pullScope.value = { before: null, last: 'c1' }
+    await flushPromises()
+    expect(onlyArea.value).toBe('backend')
+    gate.open()
+    await flushPromises()
+    expect(onlyArea.value).toBe('backend')
+    expect(shownFiles.value.map((each) => each.path)).toEqual(['server/api/books.ts'])
+  })
+
   it('shows only its files, and all of them again when it’s picked again', async () => {
     await opened()
     showOnly('backend')
     expect(shownFiles.value.map((each) => each.path)).toEqual(['server/api/authors.ts', 'server/api/books.ts'])
     showOnly('backend')
-    expect(onlyAreas.value).toBeNull()
+    expect(onlyArea.value).toBeNull()
     expect(shownFiles.value).toHaveLength(4)
   })
 
   it('shows every area again for a file asked for outside it', async () => {
     await opened()
     showOnly('backend')
-    widenFor('server/api/books.ts')
-    expect(onlyAreas.value).not.toBeNull()
-    widenFor('app/pages/index.vue')
-    expect(onlyAreas.value).toBeNull()
+    revealFile('server/api/books.ts')
+    expect(onlyArea.value).toBe('backend')
+    revealFile('app/pages/index.vue')
+    expect(onlyArea.value).toBeNull()
   })
 
   it('starts afresh with each pull request', async () => {
@@ -253,14 +313,14 @@ describe('narrowing the files to an area', () => {
     openPull.value = null
     await flushPromises()
     await opened()
-    expect(onlyAreas.value).toBeNull()
+    expect(onlyArea.value).toBeNull()
   })
 })
 
 describe('counting files as another area', () => {
   it('sets a rule for the file’s folder in its repository, which Undo takes back', async () => {
     await opened()
-    const undo = countAs('server/api/books.ts', 'frontend')
+    const undo = countAs('server/api/**', 'frontend')
     expect(settings.areas).toEqual([{ repo: 'acme/web', pattern: 'server/api/**', area: 'frontend' }])
     await flushPromises()
     expect(areasOf().slice(0, 3)).toEqual([
@@ -268,17 +328,34 @@ describe('counting files as another area', () => {
       'server/api/authors.ts:frontend',
       'server/api/books.ts:frontend',
     ])
-    expect(listedFiles.value[1].place?.why).toEqual({ by: 'rule', pattern: 'server/api/**' })
+    expect(listedFiles.value[1].place?.why).toEqual({ by: 'rule', rule: settings.areas[0] })
     undo()
     await flushPromises()
     expect(areasOf()[1]).toBe('server/api/authors.ts:backend')
   })
 
-  it('replaces a rule for the same files, and keeps a file at the root to itself', async () => {
+  it('takes back one change, whatever came after it', async () => {
     await opened()
-    countAs('server/api/books.ts', 'frontend')
-    countAs('server/api/books.ts', 'code')
-    countAs('README.md', 'config')
+    const undo = countAs('server/api/**', 'frontend')
+    countAs('test/**', 'docs')
+    undo()
+    expect(settings.areas.map((rule) => [rule.pattern, rule.area])).toEqual([['test/**', 'docs']])
+  })
+
+  it('keeps a rule counted again where it was, so narrower rules after it still win', async () => {
+    await opened()
+    countAs('server/**', 'backend')
+    countAs('server/api/**', 'frontend')
+    countAs('server/**', 'code')
+    await flushPromises()
+    expect(areasOf()).toContain('server/api/books.ts:frontend')
+  })
+
+  it('replaces a rule for the same files', async () => {
+    await opened()
+    countAs('server/api/**', 'frontend')
+    countAs('server/api/**', 'code')
+    countAs('/README.md', 'config')
     expect(settings.areas.map((rule) => [rule.pattern, rule.area])).toEqual([
       ['server/api/**', 'code'],
       ['/README.md', 'config'],
@@ -288,8 +365,8 @@ describe('counting files as another area', () => {
   it('shows every area again once the area narrowed to has no files left', async () => {
     await opened()
     showOnly('tests')
-    countAs('test/books.test.ts', 'backend')
+    countAs('test/**', 'backend')
     await flushPromises()
-    expect(onlyAreas.value).toBeNull()
+    expect(onlyArea.value).toBeNull()
   })
 })

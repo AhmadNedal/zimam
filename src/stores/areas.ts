@@ -1,11 +1,10 @@
 // How much of the diff each area is, what's viewed of each, and the reader's own word on a file's area.
 import { computed, reactive, shallowRef, watch } from 'vue'
 
-import { ruleFor } from '@/lib/areas'
 import { sameRepo } from '@/lib/refs'
 import { AREAS, type Area, type AreaRule } from '@/types'
 
-import { listedFiles, onlyAreas, subject, viewedState, type PullFile } from './pull'
+import { listedFiles, subject, viewedState, type PullFile } from './pull'
 import { settings } from './settings'
 import { openSubjectKey } from './view'
 
@@ -51,39 +50,37 @@ export const counted = computed(() => ({
   files: shares.value.reduce((sum, share) => sum + share.files.length, 0),
 }))
 
-/** Narrows the tree and the diff to one area, or back to all of them when it's the one they're narrowed to. */
-export function showOnly(area: Area) {
-  const only = onlyAreas.value
-  onlyAreas.value = only?.size === 1 && only.has(area) ? null : new Set([area])
-}
-
 /** The areas whose files the areas part lists under them. */
 export const openedAreas = reactive(new Set<Area>())
 
 // --- The reader's own rules -----------------------------------------------------------------------------------------
 
-const sameRule = (a: AreaRule, b: AreaRule) => sameRepo(a.repo, b.repo) && a.pattern === b.pattern
-
-/** Sets the reader's rules, and gives back what takes them back to how they were. */
-function setRules(rules: AreaRule[]) {
-  const before = settings.areas
-  settings.areas = rules
-  return () => (settings.areas = before)
-}
+/** The files a rule is for: a pattern in a repository. */
+type RuleFiles = Pick<AreaRule, 'repo' | 'pattern'>
+const sameFiles = (a: RuleFiles, b: RuleFiles) => sameRepo(a.repo, b.repo) && a.pattern === b.pattern
 
 /**
- * Counts the files a rule for this file covers as an area, in the open page's repository, over any rule for the same
- * files. Gives back what undoes it.
+ * Puts a rule in place of the reader's rule for the same files, where that one stands, as the last one that matches
+ * decides; or last, `at` a place, for new files. Without a rule, drops the one there. Gives back what undoes this
+ * change alone, whatever changed since.
  */
-export function countAs(path: string, area: Area) {
+function putRule(files: RuleFiles, rule: AreaRule | null, at?: number): () => void {
+  const rules = [...settings.areas]
+  const was = rules.findIndex((other) => sameFiles(other, files))
+  const old = was < 0 ? null : rules.splice(was, 1)[0]
+  if (rule) rules.splice(was < 0 ? Math.min(at ?? rules.length, rules.length) : was, 0, rule)
+  settings.areas = rules
+  return () => putRule(files, old, was < 0 ? undefined : was)
+}
+
+/** Counts the files a pattern covers as an area, in the open page's repository. Gives back what undoes it. */
+export function countAs(pattern: string, area: Area) {
   const repo = subject.value?.ref.repo
-  if (!repo) return () => {}
-  const rule = { repo, pattern: ruleFor(path), area }
-  return setRules([...settings.areas.filter((other) => !sameRule(other, rule)), rule])
+  return repo ? putRule({ repo, pattern }, { repo, pattern, area }) : () => {}
 }
 
 /** Drops a rule the reader set. Gives back what undoes it. */
-export const dropRule = (rule: AreaRule) => setRules(settings.areas.filter((other) => !sameRule(other, rule)))
+export const dropRule = (rule: AreaRule) => putRule(rule, null)
 
 // --- The card that says why a file is in its area ---------------------------------------------------------------------
 
@@ -92,7 +89,7 @@ export const areaCard = shallowRef<{ path: string; anchor: HTMLElement } | null>
 
 /** Opens a file's card beside what was clicked, or closes it when it's that file's already. */
 export function toggleAreaCard(path: string, anchor: HTMLElement) {
-  areaCard.value = areaCard.value?.anchor === anchor ? null : { path, anchor }
+  areaCard.value = areaCard.value?.path === path ? null : { path, anchor }
 }
 
 watch(openSubjectKey, () => {

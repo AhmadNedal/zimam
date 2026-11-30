@@ -2,12 +2,21 @@
 // saw of it before.
 import { computed, shallowReactive, shallowRef, watch } from 'vue'
 
-import { areaReader, foldersAround, manifestsIn, type Folder, type Folders, type Placed } from '@/lib/areas'
+import {
+  areaReader,
+  foldersAround,
+  manifestsIn,
+  needsFolders,
+  type Folder,
+  type Folders,
+  type Placed,
+} from '@/lib/areas'
 import { seenKey } from '@/lib/cache'
 import {
   blobAt,
   readChanges,
   readListings,
+  readAllTexts,
   readRange,
   BLOBS_PER_READ,
   NO_FILE,
@@ -131,15 +140,16 @@ interface Session {
   showGenerated: boolean
   /**
    * The folders around all the changes' files, with their manifests, which tell the files' areas: until they're read,
-   * the files have none. Those read, by `commit:path`, stay for a read again after a push, and the last read's folders
-   * say whether it's the one to read.
+   * the files have none, and whether the last read failed. Those read, by `commit:path`, stay for a read again after a
+   * push, and the last read's folders say whether it's the one to read.
    */
-  folders: Read<Folders>
+  folders: Folders | null
+  foldersFailed: boolean
   listings: Map<string, Listing | null>
   manifests: Map<string, string | null>
-  foldersFor: string
-  /** The areas the diff narrows its files to, or all of them (null). */
-  only: ReadonlySet<Area> | null
+  foldersFor: string | null
+  /** The area the diff narrows its files to, or all of them (null). */
+  only: Area | null
   diffs: Map<string, FileDiff>
   /** Its read again on its way, which says whether the page took GitHub's answer, and whether to read once more after. */
   refreshing: Promise<boolean> | null
@@ -192,9 +202,10 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     marked: shallowReactive(new Set()),
     showGenerated: false,
     folders: null,
+    foldersFailed: false,
     listings: new Map(),
     manifests: new Map(),
-    foldersFor: '',
+    foldersFor: null,
     only: null,
     diffs: new Map(),
     refreshing: null,
@@ -396,10 +407,7 @@ async function readAgain(s: Session): Promise<boolean> {
       readRuns(s, next)
       if (diffNow) void readWhole(s, next)
       const whole = wholeRead.value
-      if (s.folders === 'failed' && Array.isArray(whole)) {
-        s.foldersFor = ''
-        void readFolders(s, whole)
-      }
+      if (s.foldersFailed && Array.isArray(whole)) void readFolders(s, whole, true)
       const run = scope.value
       if (run && s.changes.get(run.key) === 'failed') void runChanges(s, run)
       // New commits need their changes read for the commits list's ticks too.
@@ -554,64 +562,55 @@ async function readCommits(s: Session, subject: Subject) {
   for (const [at, version] of await readVersions(s.gh, s.ref.repo, firsts)) s.versions.set(at, version)
 }
 
+/** The expressions not read yet, or not to be had, of those asked for. */
+const unread = <T>(read: Map<string, T>, expressions: string[]) =>
+  expressions.filter((expression) => !read.has(expression))
+
 /**
- * Reads the folders around all the changes' files, which tell their areas: each folder's listing, at the head, or at
- * the base where only removed files were in it, then the manifests in them. What was read before isn't read again,
- * and until the new folders are in, the files keep the areas they had. A read that another took the place of, as after
- * a push, gives nothing. One that fails is read again on the next refresh: the areas go by the paths alone till then.
+ * Reads the folders around the changes' files that their projects may place, which tell their areas: each folder's
+ * listing, at the head, or at the base where only removed files were in it, then the manifests in them. What was read
+ * before isn't read again, and until the new folders are in, the files keep the areas they had. A read that another
+ * took the place of, as after a push, gives nothing. Folders that can't be read keep what the last read had of them,
+ * and are read `again` on the next refresh.
  */
-async function readFolders(s: Session, files: PullFile[]) {
+async function readFolders(s: Session, files: PullFile[], again = false) {
   const commits = new Map<string, string>()
-  for (const file of files)
-    for (const folder of foldersAround([file.path]))
+  for (const file of files.filter((each) => !each.generated && needsFolders(each.path)))
+    for (const folder of foldersAround(file.path))
       if (file.newAt) commits.set(folder, file.at)
       else if (!commits.has(folder)) commits.set(folder, file.base)
   const at = (folder: string) => `${commits.get(folder)}:${folder}`
   const wanted = [...commits.keys()].map(at)
   const key = wanted.toSorted().join(' ')
-  if (key === s.foldersFor) return
+  if (key === s.foldersFor && !again) return
   s.foldersFor = key
-  let failed = false
-  try {
-    const listings = await readListings(
-      s.gh,
-      s.ref.repo,
-      wanted.filter((expression) => !s.listings.has(expression)),
-    )
-    for (const [expression, listing] of listings) s.listings.set(expression, listing)
-    const manifests = wanted
-      .flatMap((expression) =>
-        manifestsIn(s.listings.get(expression) ?? { files: [] }).map((name) => expression + name),
-      )
-      .filter((expression) => !s.manifests.has(expression))
-    for (let start = 0; start < manifests.length; start += BLOBS_PER_READ) {
-      const batch = manifests.slice(start, start + BLOBS_PER_READ)
-      const found = await readTexts(s.gh, s.ref.repo, batch)
-      batch.forEach((expression, index) => {
-        const { content } = found[index]
-        if ('failed' in content) failed = true
-        else s.manifests.set(expression, 'text' in content ? content.text : null)
-      })
-    }
-    failed ||= wanted.some((expression) => !s.listings.has(expression))
-  } catch {
-    failed = true
-  }
+  for (const [expression, listing] of await readListings(s.gh, s.ref.repo, unread(s.listings, wanted)))
+    s.listings.set(expression, listing)
+  const manifests = wanted.flatMap((expression) =>
+    manifestsIn(s.listings.get(expression)).map((name) => expression + name),
+  )
+  for (const [expression, text] of await readAllTexts(s.gh, s.ref.repo, unread(s.manifests, manifests)))
+    s.manifests.set(expression, text)
   if (s.foldersFor !== key) return
-  if (failed) {
-    s.folders ??= 'failed'
-    return
-  }
   const folders = new Map<string, Folder>()
+  let failed = false
   for (const folder of commits.keys()) {
     const listing = s.listings.get(at(folder))
-    const texts = manifestsIn(listing ?? { files: [] }).flatMap((name) => {
+    const names = manifestsIn(listing)
+    const texts: Record<string, string> = {}
+    for (const name of names) {
       const text = s.manifests.get(at(folder) + name)
-      return text ? [[name, text] as const] : []
-    })
-    if (listing) folders.set(folder, { ...listing, manifests: Object.fromEntries(texts) })
+      if (text) texts[name] = text
+    }
+    // A folder that couldn't be read whole keeps what the last read had of it.
+    if (listing === undefined || names.some((name) => !s.manifests.has(at(folder) + name))) {
+      failed = true
+      const kept = s.folders?.get(folder)
+      if (kept) folders.set(folder, kept)
+    } else if (listing) folders.set(folder, { ...listing, manifests: texts })
   }
   s.folders = folders
+  s.foldersFailed = failed
 }
 
 // What the open session holds, as what's on screen reads it.
@@ -680,18 +679,15 @@ const isGenerated = computed(() => generatedRules(session.value?.attributes ?? n
  */
 const areaOf = computed(() => {
   const s = session.value
-  if (!s || s.folders === null) return null
+  if (!s?.folders) return null
   return areaReader({
-    folders: s.folders === 'failed' ? new Map() : s.folders,
+    folders: s.folders,
     attributes: s.attributes,
     rules: settings.areas.filter((rule) => sameRepo(rule.repo, s.ref.repo)),
   })
 })
 /** Whether the files' areas are still being read, or could be read by their paths alone. */
-export const areasState = current(
-  (s) => (s.folders === null ? 'reading' : s.folders === 'failed' ? 'paths' : 'ready'),
-  'reading',
-)
+export const areasState = current((s) => (s.foldersFailed ? 'paths' : s.folders ? 'ready' : 'reading'), 'reading')
 
 // Generated files are left out of the areas, as the diff leaves them out.
 const GENERATED: Placed = { area: null, why: { by: 'generated' } }
@@ -842,32 +838,32 @@ export const showGenerated = computed({
 /** Files as the tree and the diff show them: without the generated ones, unless asked for. */
 const shownOf = (found: PullFile[]) => (showGenerated.value ? found : found.filter((file) => !file.generated))
 
-/** The areas the tree and the diff narrow their files to, or null for all of them. */
-export const onlyAreas = computed({
+/** The area the tree and the diff narrow their files to, or null for all of them. */
+export const onlyArea = computed({
   get: () => session.value?.only ?? null,
-  set: (areas) => {
-    if (session.value) session.value.only = areas
+  set: (area) => {
+    if (session.value) session.value.only = area
   },
 })
-const inAreas = (file: PullFile, areas: ReadonlySet<Area>) => !!file.place?.area && areas.has(file.place.area)
-/** The files the tree and the diff show, of those they can: in the areas they're narrowed to. */
-export const shownFiles = computed(() => {
-  const only = onlyAreas.value
-  const shown = shownOf(listedFiles.value)
-  return only ? shown.filter((file) => inAreas(file, only)) : shown
+/** Narrows the tree and the diff to an area, or back to all of them when it's the one they're narrowed to. */
+export const showOnly = (area: Area) => (onlyArea.value = onlyArea.value === area ? null : area)
+
+const inArea = (file: PullFile, area: Area | null) => !area || file.place?.area === area
+/** The files the tree and the diff show, of those they can: those in the area they're narrowed to. */
+export const shownFiles = computed(() => shownOf(listedFiles.value).filter((file) => inArea(file, onlyArea.value)))
+
+// An area narrowed to that has no files left, as after a rule moved them, gives way to all of them: once they're read,
+// as another commit's are.
+watch(files, (found) => {
+  if (Array.isArray(found) && !found.some((file) => inArea(file, onlyArea.value))) onlyArea.value = null
 })
 
-// Areas narrowed to that have no files left, as after a rule moved them, give way to all of them.
-watch(listedFiles, (found) => {
-  const only = onlyAreas.value
-  if (only && !found.some((file) => inAreas(file, only))) onlyAreas.value = null
-})
-
-/** Shows every area again when a file asked for is in none of those shown. */
-export function widenFor(path: string) {
-  const only = onlyAreas.value
+/** Makes a file one the tree and the diff show, whatever the commits shown: generated, or in another area. */
+export function revealFile(path: string) {
   const file = [...listedFiles.value, ...allFiles.value].find((each) => each.path === path)
-  if (only && file && !inAreas(file, only)) onlyAreas.value = null
+  if (!file) return
+  showGenerated.value ||= file.generated
+  if (!inArea(file, onlyArea.value)) onlyArea.value = null
 }
 
 /** The pull request's lines added and removed, without generated files, whatever commits the diff shows. */
@@ -1199,11 +1195,10 @@ export const threadsByPath = computed(() => {
   return map
 })
 
-/** Makes a thread's file one the diff shows: all the changes when the commits shown hide it, generated files too. */
+/** Makes a thread's file one the diff shows: all the changes when the commits shown hide it. */
 export function showThreadsFile(thread: ReviewThread) {
   if (scope.value && !threadsByPath.value.get(thread.path)?.includes(thread)) showAllChanges()
-  showGenerated.value ||= allFiles.value.some((file) => file.path === thread.path && file.generated)
-  widenFor(thread.path)
+  revealFile(thread.path)
 }
 
 // --- Keeping up with the list ---------------------------------------------------------------------------------------
