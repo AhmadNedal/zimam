@@ -367,6 +367,27 @@ describe('narrowing the files to an area', () => {
     expect(shownFiles.value.map((each) => each.path)).toEqual(['server/api/books.ts'])
   })
 
+  it('lasts while another commit’s folders are read, as its files can be in the area once they are', async () => {
+    // The pull request changes one Expo app; a commit changed another, and a test, which a later commit took back.
+    github.changes.set('h1', { mergeBase: 'base', files: [file('apps/handheld/src/app.tsx')], capped: false })
+    github.listings = new Map([['h1:apps/handheld/', { files: ['package.json'], folders: ['src'] }]])
+    github.manifests = new Map([['h1:apps/handheld/package.json', JSON.stringify({ dependencies: { expo: '54' } })]])
+    github.range = [file('apps/watch/src/face.tsx'), file('test/face.test.ts')]
+    github.listings.set('c1:apps/watch/', { files: ['package.json'], folders: ['src'] })
+    github.manifests.set('c1:apps/watch/package.json', JSON.stringify({ dependencies: { expo: '54' } }))
+    await opened()
+    showOnly('mobile')
+    const gate = held()
+    github.hold = gate.promise
+    pullScope.value = { before: null, last: 'c1' }
+    await flushPromises()
+    expect(onlyArea.value).toBe('mobile')
+    gate.open()
+    await flushPromises()
+    expect(onlyArea.value).toBe('mobile')
+    expect(shownFiles.value.map((each) => each.path)).toEqual(['apps/watch/src/face.tsx'])
+  })
+
   it('shows only its files, and all of them again when it’s picked again', async () => {
     await opened()
     showOnly('backend')
@@ -473,6 +494,31 @@ describe('counting files as another area', () => {
     const undoDrop = dropRule(settings.areas[0])
     countAs('server/api/**', 'docs')
     undoDrop()
+    expect(settings.areas.map((rule) => rule.area)).toEqual(['docs'])
+  })
+
+  it('leaves a later change to the same area alone, and takes its own back once the later ones are', async () => {
+    await opened()
+    const undoFirst = countAs('server/api/**', 'frontend')
+    const undoCode = countAs('server/api/**', 'code')
+    const undoAgain = countAs('server/api/**', 'frontend')
+    undoFirst()
+    expect(settings.areas.map((rule) => rule.area)).toEqual(['frontend'])
+    undoAgain()
+    expect(settings.areas.map((rule) => rule.area)).toEqual(['code'])
+    // An Undo used is done: it doesn't take the change before it back too.
+    undoAgain()
+    expect(settings.areas.map((rule) => rule.area)).toEqual(['code'])
+    undoCode()
+    undoFirst()
+    expect(settings.areas).toEqual([])
+  })
+
+  it('leaves a change another tab made to the same folder', async () => {
+    await opened()
+    const undo = countAs('server/api/**', 'frontend')
+    settings.areas = [{ repo: 'acme/web', pattern: 'server/api/**', area: 'docs' }]
+    undo()
     expect(settings.areas.map((rule) => rule.area)).toEqual(['docs'])
   })
 

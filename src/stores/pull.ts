@@ -148,6 +148,8 @@ interface Session {
   listings: Map<string, Listing | null>
   manifests: Map<string, string | null>
   foldersFor: string | null
+  /** What the last read that ended was for: the files it was for have the areas their folders give. */
+  foldersRead: string | null
   /** The area the diff narrows its files to, or all of them (null). */
   only: Area | null
   diffs: Map<string, FileDiff>
@@ -206,6 +208,7 @@ function newSession(ref: IssueRef | CompareRef, gh: GitHub): Session {
     listings: new Map(),
     manifests: new Map(),
     foldersFor: null,
+    foldersRead: null,
     only: null,
     diffs: new Map(),
     refreshing: null,
@@ -406,7 +409,7 @@ async function readAgain(s: Session): Promise<boolean> {
       if (!hasDiff(next)) continue
       readRuns(s, next)
       if (diffNow) void readWhole(s, next)
-      if (s.foldersFailed && placing.value) void readFolders(s, placing.value, true)
+      if (s.foldersFailed && wantedFolders.value) void readFolders(s, wantedFolders.value, true)
       const run = scope.value
       if (run && s.changes.get(run.key) === 'failed') void runChanges(s, run)
       // New commits need their changes read for the commits list's ticks too.
@@ -566,13 +569,10 @@ const unread = <T>(read: Map<string, T>, expressions: string[]) =>
   expressions.filter((expression) => !read.has(expression))
 
 /**
- * Reads the folders around the changes' files that their projects may place, which tell their areas: each folder's
- * listing, at the commit the first file in it is shown at, or at the base where only removed files were in it, then the
- * manifests in them. What was read before isn't read again, and until the new folders are in, the files keep the areas
- * they had. A read that another took the place of, as after a push, gives nothing. Folders that can't be read keep
- * what the last read had of them, and are read `again` on the next refresh.
+ * The folders around files that their projects may place, which tell their areas, as `commit:folder` expressions by
+ * folder: at the commit the first file in it is shown at, or at the base where only removed files were in it.
  */
-async function readFolders(s: Session, files: PullFile[], again = false) {
+function foldersOf(files: PullFile[]): Map<string, string> {
   const commits = new Map<string, string>()
   // The folders read where a file is, rather than where one was removed.
   const present = new Set<string>()
@@ -583,9 +583,21 @@ async function readFolders(s: Session, files: PullFile[], again = false) {
       if (file.newAt) present.add(folder)
       if (file.newAt || !commits.has(folder)) commits.set(folder, file.newAt ? file.at : file.base)
     }
-  const at = (folder: string) => `${commits.get(folder)}:${folder}`
-  const wanted = [...commits.keys()].map(at)
-  const key = wanted.toSorted().join(' ')
+  return new Map([...commits].map(([folder, commit]) => [folder, `${commit}:${folder}`]))
+}
+// What a read of folders is for: the same folders at the same commits, whatever the files.
+const readKey = (folders: Map<string, string>) => [...folders.values()].toSorted().join(' ')
+
+/**
+ * Reads the `folders` around the changes' files, each folder's listing, then the manifests in them. What was read
+ * before isn't read again, and until the new folders are in, the files keep the areas they had, and new ones take what
+ * those read so far say. A read that another took the place of, as after a push, gives nothing. Folders that can't be
+ * read keep what the last read had of them, and are read `again` on the next refresh.
+ */
+async function readFolders(s: Session, folders: Map<string, string>, again = false) {
+  const at = (folder: string) => folders.get(folder)!
+  const wanted = [...folders.values()]
+  const key = readKey(folders)
   if (key === s.foldersFor && !again) return
   s.foldersFor = key
   for (const [expression, listing] of await readListings(s.gh, s.ref.repo, unread(s.listings, wanted)))
@@ -597,9 +609,9 @@ async function readFolders(s: Session, files: PullFile[], again = false) {
   for (const [expression, text] of await readAllTexts(s.gh, s.ref.repo, unread(s.manifests, manifests)))
     s.manifests.set(expression, text)
   if (s.foldersFor !== key) return
-  const folders = new Map<string, Folder>()
+  const read = new Map<string, Folder>()
   let failed = false
-  for (const folder of commits.keys()) {
+  for (const folder of folders.keys()) {
     const listing = s.listings.get(at(folder))
     const names = manifestsIn(listing)
     const texts: Record<string, string> = {}
@@ -611,11 +623,12 @@ async function readFolders(s: Session, files: PullFile[], again = false) {
     if (listing === undefined || names.some((name) => !s.manifests.has(at(folder) + name))) {
       failed = true
       const kept = s.folders?.get(folder)
-      if (kept) folders.set(folder, kept)
-    } else if (listing) folders.set(folder, { ...listing, manifests: texts })
+      if (kept) read.set(folder, kept)
+    } else if (listing) read.set(folder, { ...listing, manifests: texts })
   }
-  s.folders = folders
+  s.folders = read
   s.foldersFailed = failed
+  s.foldersRead = key
 }
 
 // What the open session holds, as what's on screen reads it.
@@ -810,20 +823,22 @@ export function stepCommits(by: -1 | 1) {
 const files = computed(() => filesOf(scope.value))
 
 /**
- * The files whose areas are asked for, once the pull request's are read: the pull request's, then those of the commits
- * shown, which can be others, as a change a later commit took back. A folder around both is read at the head.
+ * The folders the files whose areas are asked for need, once the pull request's are read: the pull request's files,
+ * then those of the commits shown, which can be others, as a change a later commit took back. A folder around both is
+ * read at the head.
  */
-const placing = computed(() => {
+const wantedFolders = computed(() => {
   const whole = wholeRead.value
   if (!Array.isArray(whole)) return null
   const shown = scope.value ? files.value : null
-  return Array.isArray(shown) ? [...whole, ...shown] : whole
+  return foldersOf(Array.isArray(shown) ? [...whole, ...shown] : whole)
 })
-// Their areas need the folders around them.
-watch(placing, (found) => {
+watch(wantedFolders, (folders) => {
   const s = session.value
-  if (s && found) void readFolders(s, found)
+  if (s && folders) void readFolders(s, folders)
 })
+/** Whether those files have the areas their folders give, rather than what the folders read before say. */
+const placed = computed(() => !!wantedFolders.value && session.value?.foldersRead === readKey(wantedFolders.value))
 
 // The diff shown reads its files' texts once its files are known, whoever read them.
 watch(scope, (run) => {
@@ -869,9 +884,9 @@ const inArea = (file: PullFile, area: Area | null) => !area || file.place?.area 
 export const shownFiles = computed(() => shownOf(listedFiles.value).filter((file) => inArea(file, onlyArea.value)))
 
 // An area narrowed to that has no files left, as after a rule moved them, gives way to all of them: once they're read,
-// as another commit's are.
-watch(files, (found) => {
-  if (Array.isArray(found) && !found.some((file) => inArea(file, onlyArea.value))) onlyArea.value = null
+// as another commit's are, and placed, as the folders a commit's files need are read after them.
+watch([files, placed], ([found, done]) => {
+  if (done && Array.isArray(found) && !found.some((file) => inArea(file, onlyArea.value))) onlyArea.value = null
 })
 
 /** Makes a file one the tree and the diff show, whatever the commits shown: generated, or in another area. */

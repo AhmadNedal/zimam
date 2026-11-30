@@ -59,22 +59,33 @@ export const openedAreas = reactive(new Set<Area>())
 type RuleFiles = Pick<AreaRule, 'repo' | 'pattern'>
 const sameFiles = (a: RuleFiles, b: RuleFiles) => sameRepo(a.repo, b.repo) && a.pattern === b.pattern
 
+// The undo of the last change to each rule's files, by repository and pattern.
+const lastUndo = new Map<string, () => void>()
+
 /**
  * Puts a rule in place of the reader's rule for the same files, where that one stands, as the last decides between
  * rules as narrow; or last, `at` a place, for new files. Without a rule, drops the one there. Gives back what undoes
- * this change alone, while it stands: what changed since stays, and once another change to the same files replaces
- * it, that one's undo is the way back.
+ * this change alone, once, while it's the last to those files: the latest, or the latest left when those after it were
+ * undone. A change another tab made to them since stays too.
  */
 function putRule(files: RuleFiles, rule: AreaRule | null, at?: number): () => void {
+  const key = `${files.repo.toLowerCase()} ${files.pattern}`
+  const before = lastUndo.get(key)
   const rules = [...settings.areas]
   const was = rules.findIndex((other) => sameFiles(other, files))
   const old = was < 0 ? null : rules.splice(was, 1)[0]
   if (rule) rules.splice(was < 0 ? Math.min(at ?? rules.length, rules.length) : was, 0, rule)
   settings.areas = rules
-  return () => {
+  const undo = () => {
     const now = settings.areas.find((other) => sameFiles(other, files))
-    if (now?.area === rule?.area) putRule(files, old, was < 0 ? undefined : was)
+    if (lastUndo.get(key) !== undo || now?.area !== rule?.area) return
+    putRule(files, old, was < 0 ? undefined : was)
+    // The change before this one is the last again.
+    if (before) lastUndo.set(key, before)
+    else lastUndo.delete(key)
   }
+  lastUndo.set(key, undo)
+  return undo
 }
 
 /** Counts the files a pattern covers as an area, in the open page's repository. Gives back what undoes it. */
