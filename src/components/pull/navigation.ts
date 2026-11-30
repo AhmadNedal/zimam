@@ -4,7 +4,7 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
 import { sheetOpen } from '@/components/pull/parts'
 import type { ReviewThread } from '@/lib/pull'
-import { fileMode, shownFiles, showThreadsFile } from '@/stores/pull'
+import { fileMode, shownFiles, showThreadsFile, widenFor } from '@/stores/pull'
 import { openSubjectKey } from '@/stores/view'
 
 /** The diff's scroller, while the files view is on screen. */
@@ -37,6 +37,7 @@ export function toDiff() {
 /** Shows a file in the diff. */
 export async function showFile(path: string) {
   toDiff()
+  widenFor(path)
   asked.value = null
   currentFile.value = path
   await nextTick()

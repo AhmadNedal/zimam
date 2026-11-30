@@ -39,6 +39,7 @@ export const SHORTCUTS = {
   layers: { group: 'pull', keys: ['{', '}'] },
   allChanges: { group: 'pull', keys: ['a'] },
   folders: { group: 'pull', keys: ['z', 'Z'] },
+  widen: { group: 'pull', keys: ['Escape'] },
   changes: { group: 'diff', keys: ['j', 'k'] },
   files: { group: 'diff', keys: ['n', 'p'] },
   viewed: { group: 'diff', keys: ['v'] },
@@ -63,7 +64,7 @@ function keysOf(id: Id): string[] {
 }
 
 /** A key as keycaps show it: a capital is Shift and the letter. */
-export const keycaps = (key: string) => (/^[A-Z]$/.test(key) ? ['Shift', key] : [key])
+export const keycaps = (key: string) => (key === 'Escape' ? ['Esc'] : /^[A-Z]$/.test(key) ? ['Shift', key] : [key])
 
 /** The keycaps of a shortcut's key, the first by default, for a tooltip. */
 export const kbds = (id: Id, index = 0) => keycaps(keysOf(id)[index])

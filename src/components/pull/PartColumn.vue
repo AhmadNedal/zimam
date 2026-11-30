@@ -5,6 +5,8 @@
 import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import AreaChip from '@/components/pull/AreaChip.vue'
+import AreaLedger from '@/components/pull/AreaLedger.vue'
 import ChecksList from '@/components/pull/ChecksList.vue'
 import CommitList from '@/components/pull/CommitList.vue'
 import FileTree from '@/components/pull/FileTree.vue'
@@ -26,6 +28,7 @@ const PANES: Record<PullPart, { pane: Component; scrolls: boolean; menu?: Compon
   conversation: { pane: PullConversation, scrolls: true },
   commits: { pane: CommitList, scrolls: true },
   checks: { pane: ChecksList, scrolls: true },
+  areas: { pane: AreaLedger, scrolls: true },
   stack: { pane: StackList, scrolls: true },
 }
 const open = computed(() => parts.value.find((each) => each.part === pullPart.value)!)
@@ -40,6 +43,7 @@ const open = computed(() => parts.value.find((each) => each.part === pullPart.va
     <span v-else-if="open.count !== null" class="font-mono text-[12px] text-muted tabular-nums">{{
       formatNumber(open.count)
     }}</span>
+    <AreaChip v-if="open.part === 'files' || open.part === 'areas'" />
     <span class="flex-1" />
     <component :is="PANES[open.part].menu" v-if="PANES[open.part].menu" />
     <slot />

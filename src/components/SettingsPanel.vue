@@ -11,10 +11,13 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { setLook } from '@/components/motion'
+import { areaName } from '@/components/pull/areaWords'
+import { areaColor } from '@/components/pull/looks'
 import SettingChoice from '@/components/SettingChoice.vue'
 import { badPatterns } from '@/lib/generated'
 import { languageName, sides } from '@/locale'
 import { install, installed, installPrompt, manualInstall } from '@/pwa'
+import { dropRule } from '@/stores/areas'
 import { deleteWorkspace, reloadWorkspace } from '@/stores/data'
 import { activeWorkspace, exportSettings, importSettings, settings, updateWorkspace } from '@/stores/settings'
 import { openSetup, ui } from '@/stores/ui'
@@ -164,6 +167,37 @@ async function upload(event: Event) {
               placeholder="packages/*/dist/**"
             />
           </UFormField>
+          <section class="space-y-2" :aria-label="t('settings.pull.areas.title')">
+            <h4 class="text-sm font-medium text-default">{{ t('settings.pull.areas.title') }}</h4>
+            <ul v-if="settings.areas.length" class="divide-y divide-default rounded-md ring-1 ring-default ring-inset">
+              <li
+                v-for="rule in settings.areas"
+                :key="`${rule.repo} ${rule.pattern}`"
+                class="flex items-center gap-2.5 py-1.5 ps-3 pe-1"
+              >
+                <span class="swatch" :style="{ '--swatch': areaColor(rule.area) }" />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate font-mono text-[12px] text-highlighted" dir="ltr">{{
+                    rule.pattern
+                  }}</span>
+                  <span class="block truncate text-[12px] text-muted"
+                    >{{ areaName(rule.area) }} · <bdi>{{ rule.repo }}</bdi></span
+                  >
+                </span>
+                <UButton
+                  icon="i-octicon-x-16"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  :aria-label="t('settings.pull.areas.remove', { pattern: rule.pattern, repo: rule.repo })"
+                  @click="dropRule(rule)"
+                />
+              </li>
+            </ul>
+            <p class="text-sm text-muted">
+              {{ t(settings.areas.length ? 'settings.pull.areas.help' : 'settings.pull.areas.none') }}
+            </p>
+          </section>
         </section>
 
         <template v-if="activeWorkspace">

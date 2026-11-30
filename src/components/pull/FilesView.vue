@@ -9,6 +9,7 @@ import { useI18n } from 'vue-i18n'
 
 import { kbds, useKeys, useMain } from '@/components/keys'
 import { shown } from '@/components/pressed'
+import AreaChip from '@/components/pull/AreaChip.vue'
 import FileDiff from '@/components/pull/FileDiff.vue'
 import {
   activeFile,
@@ -32,6 +33,7 @@ import {
   filesCapped,
   filesState,
   freshFile,
+  onlyAreas,
   pull,
   subject,
   scope,
@@ -117,6 +119,27 @@ watch(
   () => (mounted.value = FIRST),
 )
 onBeforeUnmount(() => clearTimeout(growing))
+
+// Narrowed to an area, or back to all of them, the diff keeps the file being read where it was, or starts at the top
+// once that file isn't shown. The files after it mount a batch at a time again. Asked before the diff is drawn anew,
+// while the file is still where the reader left it.
+watch(
+  onlyAreas,
+  () => {
+    const box = scroller.value
+    const reading = box?.scrollTop ? activeFile.value : null
+    const was = reading ? sectionOf(reading)?.getBoundingClientRect().top : undefined
+    const at = shownFiles.value.findIndex((file) => file.path === reading)
+    mounted.value = Math.max(FIRST, at + 1 + BATCH)
+    void nextTick(() => {
+      const now = reading ? sectionOf(reading)?.getBoundingClientRect().top : undefined
+      if (!box) return
+      if (was === undefined || now === undefined) box.scrollTop = 0
+      else box.scrollTop += now - was
+    })
+  },
+  { flush: 'pre' },
+)
 
 /** Mounts the files up to this one and a batch after, so it can come to the top, for what's asked of it. */
 async function mountTo(path: string) {
@@ -243,6 +266,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
           />
         </UTooltip>
       </div>
+      <AreaChip />
       <UFieldGroup size="sm" role="group" :aria-label="t('pull.fileMode')">
         <UButton
           v-bind="shown(!one)"

@@ -64,7 +64,7 @@ const isPattern = (line: string) => !!line.trim() && !line.trim().startsWith('#'
  * Turns a .gitattributes or Settings pattern into a test of a path, the way Git matches them. Null for a line without
  * a pattern, and for a pattern no test can be made of, such as a range backwards like `[z-a]`: Git skips those too.
  */
-function patternTest(pattern: string): RegExp | null {
+export function patternTest(pattern: string): RegExp | null {
   if (!isPattern(pattern)) return null
   let glob = pattern.trim()
   const anchored = glob.startsWith('/') || glob.slice(0, -1).includes('/')
@@ -111,30 +111,26 @@ function patternTest(pattern: string): RegExp | null {
 export const badPatterns = (patterns: string[]) =>
   patterns.filter((pattern) => isPattern(pattern) && !patternTest(pattern))
 
-interface Rule {
-  test: RegExp
-  generated: boolean
-}
-
 /**
- * The `linguist-generated` lines of a .gitattributes file. The last line that matches a path decides. Other lines aren't
- * read, so one this can't read, about something else, changes nothing.
+ * What a .gitattributes file says of one attribute, as Linguist's `linguist-generated`: a test of a path, true where
+ * the last line that matches it sets the attribute, false where it unsets it, and null where no line says. Other
+ * lines aren't read, so one this can't read, about something else, changes nothing.
  */
-function attributeRules(text: string | null): Rule[] {
-  const rules: Rule[] = []
+export function attributeTest(text: string | null, name: string) {
+  const rules: { test: RegExp; set: boolean }[] = []
   for (const line of (text ?? '').split('\n')) {
     const [pattern, ...attributes] = line.trim().split(/\s+/)
     const marks = attributes.flatMap((attribute) =>
-      attribute === 'linguist-generated' || attribute === 'linguist-generated=true'
+      attribute === name || attribute === `${name}=true`
         ? [true]
-        : attribute === '-linguist-generated' || attribute === 'linguist-generated=false'
+        : attribute === `-${name}` || attribute === `${name}=false`
           ? [false]
           : [],
     )
     const test = marks.length && pattern ? patternTest(pattern) : null
-    if (test) for (const generated of marks) rules.push({ test, generated })
+    if (test) for (const set of marks) rules.push({ test, set })
   }
-  return rules
+  return (path: string): boolean | null => rules.findLast((rule) => rule.test.test(path))?.set ?? null
 }
 
 /**
@@ -142,11 +138,11 @@ function attributeRules(text: string | null): Rule[] {
  * GitHub's own paths. Null for a path that doesn't tell, which a generator's mark in the file's text can then decide.
  */
 export function generatedRules(attributes: string | null, patterns: string[]) {
-  const rules = attributeRules(attributes)
+  const marked = attributeTest(attributes, 'linguist-generated')
   const custom = patterns.map(patternTest).filter((test) => test !== null)
   return (path: string): boolean | null => {
-    const attribute = rules.findLast((rule) => rule.test.test(path))
-    if (attribute) return attribute.generated
+    const attribute = marked(path)
+    if (attribute !== null) return attribute
     if (custom.some((test) => test.test(path)) || GITHUB_PATHS.some((test) => test.test(path))) return true
     return null
   }

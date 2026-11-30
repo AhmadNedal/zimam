@@ -1,6 +1,7 @@
 // How the pull request page's own things look: its files and their ticks, its reviewers' verdicts, merging, and the
 // timeline's events.
 import { PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
+import { SETUP, type Area } from '@/lib/areas'
 import type { FileStatus } from '@/lib/changes'
 import type { Entry, MergeStanding, Verdict } from '@/lib/pull'
 
@@ -56,3 +57,6 @@ export const EVENT_LOOKS: Record<Happening['kind'], { icon: string; color?: stri
   rebased: { icon: 'i-octicon-git-branch-16' },
   merged: PULL_LOOKS.merged,
 }
+
+/** An area's color, for its swatch's `--swatch`: what sets a project up shares one grey. */
+export const areaColor = (area: Area) => `var(--area-${SETUP.has(area) ? 'setup' : area})`

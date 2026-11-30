@@ -1,3 +1,5 @@
+import type { AreaRule } from '@/lib/areas'
+
 export const LOCALES = ['ar', 'en'] as const
 export const THEMES = ['system', 'light', 'dark'] as const
 export const DENSITIES = ['comfortable', 'compact'] as const
@@ -91,6 +93,8 @@ export interface Settings {
   ignoreSpace: boolean
   /** Paths to treat as generated, besides GitHub's own list and each repository's .gitattributes. */
   generated: string[]
+  /** The reader's own areas for files of a repository, over Zimam's reading of them. */
+  areas: AreaRule[]
   locale: Locale
   theme: Theme
   density: Density

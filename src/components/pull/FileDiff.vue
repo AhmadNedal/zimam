@@ -7,6 +7,8 @@ import { useI18n } from 'vue-i18n'
 
 import { useArming } from '@/components/armed'
 import LineCounts from '@/components/LineCounts.vue'
+import AreaTag from '@/components/pull/AreaTag.vue'
+import { reasonOf } from '@/components/pull/areaWords'
 import DiffRows, { STEP, type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
@@ -389,6 +391,9 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
         <span class="size-1.5 rounded-full bg-primary" /><span class="max-sm:hidden">{{ t('pull.changedSince') }}</span>
       </span>
       <span v-if="file.generated" class="tag">{{ t('pull.generatedTag') }}</span>
+      <component :is="tip" v-else-if="file.place" :text="reasonOf(file.place)">
+        <AreaTag :path="file.path" :place="file.place" />
+      </component>
       <span v-if="threads.length" class="inline-flex shrink-0 items-center gap-1 text-[12px] text-muted">
         <UIcon name="i-octicon-comment-discussion-16" class="size-4" />{{ formatNumber(threads.length) }}
       </span>

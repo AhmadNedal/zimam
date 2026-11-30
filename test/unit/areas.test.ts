@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest'
+
+import { areaReader, foldersAround, frameworksOf, type AreaRule, type Folder } from '@/lib/areas'
+
+const folder = (files: string[], manifests: Record<string, string> = {}, folders: string[] = []): Folder => ({
+  files,
+  folders,
+  manifests,
+})
+const reader = (folders: Record<string, Folder> = {}, rules: AreaRule[] = [], attributes: string | null = null) =>
+  areaReader({ folders: new Map(Object.entries(folders)), attributes, rules })
+const pkg = (dependencies: Record<string, string>, extra: object = {}) => JSON.stringify({ dependencies, ...extra })
+
+describe('a file’s area', () => {
+  it('goes by its path where the path says, whatever the project', () => {
+    const place = reader()
+    expect(place('.github/workflows/ci.yml')).toEqual({ area: 'ci', why: { by: 'ci' } })
+    expect(place('apps/web/package.json').area).toBe('deps')
+    expect(place('src/app.test.ts')).toEqual({ area: 'tests', why: { by: 'testName', name: '*.test.ts' } })
+    expect(place('test_api.py').why).toEqual({ by: 'testName', name: 'test_*.py' })
+    expect(place('test/helpers.ts').why).toEqual({ by: 'testFolder', folder: 'test/' })
+    expect(place('vitest.config.ts').why).toEqual({ by: 'testConfig' })
+    expect(place('db/migrate/20261130_add_books.rb').area).toBe('database')
+    expect(place('prisma/schema.prisma').area).toBe('database')
+    expect(place('docs/guide.md').area).toBe('docs')
+    expect(place('config/locales/ar.yml').area).toBe('translations')
+    expect(place('Dockerfile').area).toBe('infra')
+    expect(place('public/_headers').area).toBe('infra')
+    expect(place('app/assets/images/logo.svg').area).toBe('assets')
+    expect(place('data/books.csv').area).toBe('data')
+    expect(place('tsconfig.json').area).toBe('config')
+    expect(place('scripts/release.ts').area).toBe('config')
+    expect(place('openapi.yaml')).toEqual({ area: 'backend', why: { by: 'apiSpec' } })
+  })
+
+  it('keeps production code under src/main/ out of the tests, and code in docs/ out unless it’s named as a test', () => {
+    const place = reader()
+    expect(place('src/main/java/test/Runner.java').area).not.toBe('tests')
+    expect(place('docs/testing/setup.md').area).toBe('docs')
+    expect(place('docs/example.test.ts').area).toBe('tests')
+  })
+
+  it('counts a README, a license and a font’s license as docs, in a content folder too', () => {
+    const place = reader()
+    expect(place('apps/mobile/store/README.md')).toEqual({ area: 'docs', why: { by: 'docsName' } })
+    expect(place('apps/mobile/store/listing.txt')).toEqual({ area: 'data', why: { by: 'content', folder: 'store/' } })
+    expect(place('public/fonts/OFL-Kitab.txt').area).toBe('docs')
+  })
+
+  it('counts a shell script as tooling, in an app’s project too', () => {
+    const place = reader({ 'safari/': folder([], {}, ['Musicless.xcodeproj', 'Shared']) })
+    expect(place('safari/copy-extension.sh').area).toBe('config')
+    expect(place('safari/Shared/SafariWebExtensionHandler.swift')).toEqual({
+      area: 'mobile',
+      why: { by: 'project', framework: 'xcode', root: 'safari/' },
+    })
+  })
+
+  it('reads code by the framework of the project around it, as Rails', () => {
+    const place = reader({
+      '': folder(['Gemfile'], { Gemfile: 'source "https://rubygems.org"\ngem "rails", "~> 8.0"\n' }),
+    })
+    expect(place('app/controllers/books_controller.rb')).toEqual({
+      area: 'backend',
+      why: { by: 'framework', framework: 'rails', where: 'app/controllers/' },
+    })
+    expect(place('app/views/books/show.html.erb').area).toBe('frontend')
+    expect(place('app/javascript/controllers/menu_controller.js')).toEqual({
+      area: 'frontend',
+      why: { by: 'browser', framework: 'rails' },
+    })
+    expect(place('config/routes.rb').why).toEqual({ by: 'framework', framework: 'rails', where: 'routes.rb' })
+    expect(place('config/initializers/assets.rb').area).toBe('config')
+    // Rails says nothing of JSON a view builds but that it's the backend's.
+    expect(place('app/views/books/index.json.jbuilder').area).toBe('backend')
+  })
+
+  it('reads a monorepo package by package, as a workspace root says nothing of its packages’ frameworks', () => {
+    const place = reader({
+      '': folder(['package.json', 'turbo.json'], { 'package.json': pkg({ next: '15' }, { workspaces: ['apps/*'] }) }),
+      'apps/web/': folder(['package.json', 'next.config.js'], { 'package.json': pkg({ next: '15', react: '19' }) }),
+      'packages/trpc/': folder(['package.json'], {
+        'package.json': pkg({ '@trpc/server': '11', '@trpc/react-query': '11', react: '19' }),
+      }),
+    })
+    expect(place('apps/web/pages/api/auth/me.ts').why).toEqual({
+      by: 'framework',
+      framework: 'next',
+      where: 'pages/api/',
+    })
+    expect(place('apps/web/components/Button.tsx').why).toEqual({ by: 'framework', framework: 'next', where: '*.tsx' })
+    expect(place('apps/web/lib/dates.ts')).toEqual({ area: 'code', why: { by: 'unplaced' } })
+    expect(place('packages/trpc/react/trpc.ts').area).toBe('frontend')
+    expect(place('packages/trpc/server/routers/_app.ts').area).toBe('backend')
+    expect(place('packages/features/auth.ts')).toEqual({ area: 'code', why: { by: 'unplaced' } })
+    // Outside any project, a folder's name says.
+    expect(place('services/mailer/send.ts').why).toEqual({ by: 'folder', folder: 'services/' })
+  })
+
+  it('leaves another language’s files beside a JavaScript project to the folders’ names', () => {
+    const place = reader({
+      '': folder(['package.json', 'vite.config.ts', 'index.html'], { 'package.json': pkg({ vue: '3' }) }),
+    })
+    expect(place('src/App.vue').why).toEqual({ by: 'project', framework: 'spa', root: '' })
+    expect(place('api/handler.py')).toEqual({ area: 'backend', why: { by: 'folder', folder: 'api/' } })
+  })
+
+  it('lets a full-stack framework’s reading stand over the libraries its project also uses', () => {
+    const place = reader({
+      '': folder(['package.json', 'next.config.ts'], { 'package.json': pkg({ next: '15', express: '5' }) }),
+    })
+    expect(place('lib/dates.ts')).toEqual({ area: 'code', why: { by: 'unplaced' } })
+  })
+
+  it('leaves a project’s data files to what their paths say', () => {
+    const place = reader({ '': folder(['nuxt.config.ts', 'package.json'], { 'package.json': pkg({ nuxt: '4' }) }) })
+    expect(place('app/pages/index.vue').why).toEqual({ by: 'project', framework: 'nuxt', root: '' })
+    expect(place('server/api/books.ts').area).toBe('backend')
+    expect(place('app/books.json')).toEqual({ area: 'data', why: { by: 'data' } })
+  })
+
+  it('puts a server-language app’s scripts and styles on the frontend', () => {
+    const place = reader({
+      '': folder(['manage.py', 'requirements.txt'], { 'requirements.txt': 'Django==5.2\n' }),
+    })
+    expect(place('shop/views.py').area).toBe('backend')
+    expect(place('shop/templates/shop/cart.html').area).toBe('frontend')
+    expect(place('shop/static/cart.js')).toEqual({ area: 'frontend', why: { by: 'browser', framework: 'django' } })
+  })
+
+  it('counts spec/ as tests only where the repository uses RSpec', () => {
+    expect(reader()('spec/openapi/books.rb').area).not.toBe('tests')
+    expect(reader({ '': folder(['.rspec', 'Gemfile']) })('spec/models/book.rb')).toEqual({
+      area: 'tests',
+      why: { by: 'rspec' },
+    })
+  })
+
+  it('takes the reader’s rules first, the last one that matches deciding', () => {
+    const place = reader({}, [
+      { repo: 'acme/web', pattern: 'apps/web/**', area: 'backend' },
+      { repo: 'acme/web', pattern: 'apps/web/ui/**', area: 'frontend' },
+      { repo: 'acme/web', pattern: '/README.md', area: 'config' },
+    ])
+    expect(place('apps/web/routes.ts')).toEqual({ area: 'backend', why: { by: 'rule', pattern: 'apps/web/**' } })
+    expect(place('apps/web/ui/button.test.ts').area).toBe('frontend')
+    expect(place('README.md').area).toBe('config')
+    expect(place('docs/README.md').area).toBe('docs')
+  })
+
+  it('reads the repository’s .gitattributes for docs and vendored code', () => {
+    const place = reader(
+      {},
+      [],
+      'gen/** linguist-vendored\nvendor/own/** -linguist-vendored\nnotes/** linguist-documentation\n',
+    )
+    expect(place('gen/client.ts')).toEqual({ area: null, why: { by: 'attribute', attribute: 'linguist-vendored' } })
+    expect(place('vendor/lib/jquery.js')).toEqual({ area: null, why: { by: 'vendored' } })
+    expect(place('vendor/own/helpers.ts').area).toBe('code')
+    expect(place('notes/sample.ts').area).toBe('docs')
+  })
+})
+
+// The frameworks a folder of these names and manifests shows.
+const tags = (files: string[], manifests: Record<string, string> = {}, folders: string[] = []) => [
+  ...frameworksOf(folder(files, manifests, folders)),
+]
+
+describe('a project’s frameworks', () => {
+  it('come from the names in its folder and its manifests', () => {
+    expect(tags(['package.json'], { 'package.json': pkg({ expo: '54', 'react-native': '0.81' }) })).toContain('expo')
+    expect(tags(['manifest.json', 'popup.html'])).toEqual(['site'])
+    // A module for Nuxt depends on it, but only a Nuxt app has its config.
+    expect(tags(['package.json'], { 'package.json': pkg({ nuxt: '4' }) })).toEqual([])
+    expect(tags(['package.json', 'nuxt.config.ts'], { 'package.json': pkg({ nuxt: '4' }) })).toEqual(['nuxt'])
+    expect(tags(['requirements.txt'], { 'requirements.txt': 'fastapi>=0.115\n' })).toEqual(['python'])
+    expect(tags(['go.mod'], { 'go.mod': 'require github.com/gin-gonic/gin v1.10.0\n' })).toEqual(['server'])
+    expect(tags([], {}, ['App.xcodeproj'])).toEqual(['xcode'])
+    // A workspace root keeps what its own config files say.
+    expect(
+      tags(['package.json', 'next.config.ts'], {
+        'package.json': pkg({ next: '15', react: '19' }, { workspaces: [] }),
+      }),
+    ).toEqual(['next'])
+  })
+})
+
+describe('the folders around the changed files', () => {
+  it('are each folder a path is in, up to four deep, but vendored ones', () => {
+    expect([...foldersAround(['a/b/c/d/e/f.ts', 'node_modules/x/y.js', 'README.md'])].toSorted()).toEqual([
+      '',
+      'a/',
+      'a/b/',
+      'a/b/c/',
+      'a/b/c/d/',
+    ])
+  })
+})

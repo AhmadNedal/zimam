@@ -45,15 +45,18 @@ afterEach(() => go('items'))
 describe('the shortcuts sheet', () => {
   it('names the open page’s parts, with a key each', () => {
     showPull({ repo: 'acme/web', number: 1 }, 'files')
-    expect(partsRow()).toEqual({ text: i18n.global.t('keys.does.parts'), keys: ['1', '4'] })
+    expect(partsRow()).toEqual({ text: i18n.global.t('keys.does.parts'), keys: ['1', '5'] })
     // Two branches compared have no conversation.
     showCompare({ repo: 'acme/web', base: 'main', head: 'feat' })
-    expect(partsRow()).toEqual({ text: 'Files, commits, checks; again to fold', keys: ['1', '3'] })
-    // A pull request in a stack has its stack too, as its address says before its page is read.
+    expect(partsRow()).toEqual({ text: 'Files, commits, checks, areas; again to fold', keys: ['1', '4'] })
+    // A pull request in a stack has its stack too, last, as its address says before its page is read.
     showPull({ repo: 'acme/web', number: 2 }, 'stack')
-    expect(partsRow()).toEqual({ text: 'Files, conversation, commits, checks, stack; again to fold', keys: ['1', '5'] })
+    expect(partsRow()).toEqual({
+      text: 'Files, conversation, commits, checks, areas, stack; again to fold',
+      keys: ['1', '6'],
+    })
     // Back on the list, a pull request's parts are what any has.
     go('items')
-    expect(partsRow()).toEqual({ text: i18n.global.t('keys.does.parts'), keys: ['1', '4'] })
+    expect(partsRow()).toEqual({ text: i18n.global.t('keys.does.parts'), keys: ['1', '5'] })
   })
 })

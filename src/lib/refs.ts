@@ -26,9 +26,9 @@ export const sameRef = (a: IssueRef | null, b: IssueRef | null) =>
 
 /**
  * The parts of a pull request beside its diff. An address names one, as GitHub's names its tab; the conversation none.
- * Only a pull request in a stack has the stack.
+ * Only a pull request in a stack has the stack, which comes last so the others keep their keys.
  */
-export const PULL_PARTS = ['files', 'conversation', 'commits', 'checks', 'stack'] as const
+export const PULL_PARTS = ['files', 'conversation', 'commits', 'checks', 'areas', 'stack'] as const
 export type PullPart = (typeof PULL_PARTS)[number]
 
 /** The commits a diff shows: the last, and the commit before the first, which is the last's parent for one alone. */

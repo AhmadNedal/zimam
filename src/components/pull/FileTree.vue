@@ -9,11 +9,14 @@ import { useI18n } from 'vue-i18n'
 
 import { modified, roving, useKeys } from '@/components/keys'
 import { still } from '@/components/motion'
-import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
+import AreaBar from '@/components/pull/AreaBar.vue'
+import { placeName, reasonOf } from '@/components/pull/areaWords'
+import { areaColor, FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { activeFile, showFile } from '@/components/pull/navigation'
 import { fileFilter } from '@/components/pull/parts'
 import { filter, foldAll, isFolded, ownRow, toggleFold, tree, type Folder } from '@/components/pull/tree'
 import { formatNumber, rtl } from '@/locale'
+import { areaCard, toggleAreaCard } from '@/stores/areas'
 import {
   allViewed,
   canTick,
@@ -162,7 +165,8 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
 
 <template>
   <nav class="flex h-full min-h-0 flex-col" :aria-label="t('pull.files')">
-    <div class="shrink-0 border-b border-default p-3">
+    <div class="shrink-0 space-y-2 border-b border-default p-3">
+      <AreaBar />
       <UInput
         ref="filterBox"
         v-model="filter"
@@ -233,6 +237,22 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
           >
             <UIcon name="i-octicon-comment-16" class="size-3" />{{ threadsByPath.get(row.file.path)!.length }}
           </span>
+        </button>
+        <!-- The file's area, which opens the card that says why. Out of the Tab order, as the tick is. -->
+        <button
+          v-if="row.kind === 'file' && row.file.place && !row.file.generated"
+          type="button"
+          tabindex="-1"
+          data-area-tag
+          class="relative z-1 grid size-6 shrink-0 place-items-center rounded-sm pointer-coarse:size-10"
+          :title="`${placeName(row.file.place)}: ${reasonOf(row.file.place)}`"
+          :aria-label="t('areas.tagLabel', { area: placeName(row.file.place) })"
+          :aria-expanded="areaCard?.path === row.file.path"
+          @mousedown.prevent
+          @click="toggleAreaCard(row.file.path, $event.currentTarget as HTMLElement)"
+        >
+          <span v-if="row.file.place.area" class="swatch" :style="{ '--swatch': areaColor(row.file.place.area) }" />
+          <span v-else class="size-2 rounded-[2px] ring-1 ring-(--ui-border-accented) ring-inset" />
         </button>
         <!-- Out of the Tab order, and the focus stays where it was: arrows go from row to row, and `v` ticks a row. -->
         <button

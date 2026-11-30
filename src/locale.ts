@@ -60,6 +60,9 @@ const dates = computed(() => new Intl.DateTimeFormat(language.value.intl, { date
 const clock = computed(() => new Intl.DateTimeFormat(language.value.intl, { timeStyle: 'short' }))
 const months = computed(() => new Intl.DateTimeFormat(language.value.intl, { month: 'long', year: 'numeric' }))
 const compact = computed(() => new Intl.NumberFormat(language.value.intl, { notation: 'compact' }))
+const percents = computed(
+  () => new Intl.NumberFormat(language.value.intl, { style: 'percent', maximumFractionDigits: 0 }),
+)
 
 export const formatNumber = (value: number) => numbers.value.format(value)
 export const fullDate = (time: string | number) => dates.value.format(new Date(time))
@@ -69,11 +72,16 @@ export const monthYear = (time: string | number) => months.value.format(new Date
 /** A number rounded to a short form: «1.2K». */
 export const compactNumber = (value: number) => compact.value.format(value)
 export const formatList = (values: string[]) => values.join(language.value.comma)
+/** A share of a whole, as a whole percent: «24%». A share too small to round to one still shows as «<1%». */
+export const formatShare = (part: number, whole: number) =>
+  part > 0 && part < whole / 200 ? `<${percents.value.format(0.01)}` : percents.value.format(whole ? part / whole : 0)
 /**
  * An issue's, a pull request's or a stack's number in a sentence, `#12`, as GitHub writes it. It's kept whole in either
  * direction: in an Arabic sentence, the sign would otherwise end up after the figures.
  */
 export const formatHash = (number: number) => `\u2066#${number}\u2069`
+/** A path or a pattern in a sentence, kept left to right in Arabic's right to left. */
+export const formatPath = (path: string) => `\u2066${path}\u2069`
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 86_400],

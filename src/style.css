@@ -64,6 +64,20 @@
   --ui-border-muted: rgb(23 23 23 / 0.06);
   --ui-border-accented: rgb(23 23 23 / 0.16);
   --ui-border-inverted: #171717;
+
+  /* A pull request's areas: eight hues, told apart by color-blind readers too on this background, then greys for code
+     no side claims, for assets, and one for everything that sets a project up. */
+  --area-frontend: #2a78d6;
+  --area-backend: #eb6834;
+  --area-mobile: #1baf7a;
+  --area-database: #eda100;
+  --area-translations: #e87ba4;
+  --area-tests: #008300;
+  --area-docs: #6250d6;
+  --area-data: #e34948;
+  --area-code: #6b7280;
+  --area-assets: #bcb6aa;
+  --area-setup: #948f84;
 }
 
 .dark {
@@ -91,6 +105,18 @@
   --ui-border-muted: rgb(237 237 237 / 0.06);
   --ui-border-accented: rgb(237 237 237 / 0.16);
   --ui-border-inverted: #ededed;
+
+  --area-frontend: #3987e5;
+  --area-backend: #d95926;
+  --area-mobile: #199e70;
+  --area-database: #c98500;
+  --area-translations: #d55181;
+  --area-tests: #0ca30c;
+  --area-docs: #9085e9;
+  --area-data: #e66767;
+  --area-code: #9ca3af;
+  --area-assets: #5a5650;
+  --area-setup: #827d74;
 }
 
 @utility text-merged {
@@ -167,6 +193,15 @@
   font-size: 11px;
   color: var(--ui-text-toned);
   box-shadow: inset 0 0 0 1px var(--ui-border-accented);
+}
+
+/* An area's mark: a small square in its color, beside its name. The element sets --swatch. */
+@utility swatch {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+  background-color: var(--swatch);
 }
 
 /* On a touch screen, a control that looks smaller than 48px still takes a tap 48px across, centered on it. */
