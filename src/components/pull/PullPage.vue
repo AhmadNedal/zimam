@@ -35,8 +35,7 @@ useKeys({
   // Checking GitHub for changes here checks the pull request too, and its stack's other layers.
   refresh: () => {
     void syncNow(true)
-    readLayersAgain()
-    void refreshPull()
+    readLayersAgain(refreshPull())
   },
 })
 // When the pull request can't be read, what says so is the page's main part, as the diff is otherwise.

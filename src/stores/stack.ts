@@ -80,10 +80,13 @@ watch(generatedByText, (found) => {
   if (found) generatedAt.set(found.head, new Set([...(generatedAt.get(found.head) ?? []), ...found.paths]))
 })
 
-// A layer's own page brings its GitHub ticks as they are now.
+// A layer's own page brings its GitHub ticks as they are now, newer than any read of them still on its way.
 watch(pull, (shown) => {
-  const read = shown && layerFiles.get(filesKey(shown))
-  if (shown && read && read !== 'failed') layerFiles.set(filesKey(shown), { ...read, files: shown.files })
+  const key = shown && filesKey(shown)
+  const read = key && layerFiles.get(key)
+  if (!shown || !key || !read || read === 'failed') return
+  filesReads.set(key, {})
+  layerFiles.set(key, { ...read, files: shown.files })
 })
 
 // What one token sees, GitHub's ticks above all, isn't another's.
@@ -96,11 +99,12 @@ watch(client, () => {
 
 /** Whether the stack is on screen, as its part says: only then are its other layers read. */
 export const stackOnScreen = ref(false)
+const readOnScreen = () => stackOnScreen.value && readLayers()
 
 // The other layers' files are read once the stack is on screen, what failed again each time it comes on screen, and
 // layers new to it as they come.
 watch(stackOnScreen, (now) => now && readFailedAgain())
-watch(openStack, () => stackOnScreen.value && readLayers())
+watch(openStack, readOnScreen)
 
 /** Reads the files of the stack's other open layers, those not read yet, while the stack is on screen. */
 function readLayers() {
@@ -115,12 +119,13 @@ function readLayers() {
 }
 
 /**
- * Reads the other layers' files again, with GitHub's ticks, as the reader asks for GitHub's news: now while the stack
- * is on screen, or once it comes on screen. What they showed stays until the answers come.
+ * Reads the other layers' files again, with GitHub's ticks, as the reader asks for GitHub's news: once the page's own
+ * read, `page`, is back, with the heads it brings, while the stack is on screen, or once it comes on screen. What they
+ * showed stays until the answers come.
  */
-export function readLayersAgain() {
+export function readLayersAgain(page: Promise<unknown>) {
   filesAsked.clear()
-  if (stackOnScreen.value) readLayers()
+  void page.then(readOnScreen, readOnScreen)
 }
 
 /**

@@ -317,7 +317,7 @@ describe("a stack's progress", () => {
     fake.files.set('P1', [file('a.rb', 'VIEWED')])
     await openAt(2, [layer(1), layer(2)])
     fake.files.set('P1', [file('a.rb')])
-    readLayersAgain()
+    readLayersAgain(Promise.resolve())
     expect(progressOf(1)).toEqual({ n: 1, of: 1 })
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
     expect(fake.fileReads).toEqual(['P1', 'P1'])
@@ -326,11 +326,44 @@ describe("a stack's progress", () => {
     stackOnScreen.value = false
     await nextTick()
     fake.files.set('P1', [file('a.rb', 'VIEWED')])
-    readLayersAgain()
+    readLayersAgain(Promise.resolve())
     await new Promise((resolve) => setTimeout(resolve))
     expect(fake.fileReads).toHaveLength(2)
     stackOnScreen.value = true
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it("reads the other layers again once the page's own read is back, at the heads it brings", async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    await openAt(2, [layer(1), layer(2)])
+    const page = { resolve: () => {} }
+    readLayersAgain(new Promise<void>((resolve) => (page.resolve = resolve)))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fake.fileReads).toEqual(['P1'])
+    // The page comes back with the layer below pushed: it's read at its new head alone.
+    await openAt(2, [layer(1, { headOid: 'pushed' }), layer(2)])
+    page.resolve()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fake.fileReads).toEqual(['P1', 'P1'])
+  })
+
+  it("keeps the ticks a layer's own page brings over a read of them asked for before", async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    await openAt(2, [layer(1), layer(2)])
+    const slow = { resolve: () => {} }
+    fake.hold = new Promise<void>((resolve) => (slow.resolve = resolve))
+    readLayersAgain(Promise.resolve())
+    await vi.waitFor(() => expect(fake.fileReads).toEqual(['P1', 'P1']))
+    // The reader unticks it on GitHub and opens that layer before the read comes back.
+    fake.hold = null
+    const { ref, baseOid, headOid } = layer(1)
+    const stack: Stack = { number: 9, size: 2, base: 'main', layers: [layer(1), layer(2)] }
+    store.pull.value = { id: 'P1', ref, baseOid, headOid, files: [file('a.rb')], stack }
+    await nextTick()
+    slow.resolve()
+    await new Promise((resolve) => setTimeout(resolve))
+    store.pull.value = { ref: layer(2).ref, stack }
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
   })
 
   it('keeps the newer ticks when a read asked for before them comes after', async () => {
@@ -343,7 +376,7 @@ describe("a stack's progress", () => {
     // The reader unticks it on GitHub and asks for the news before the first read comes back.
     fake.hold = null
     fake.files.set('P1', [file('a.rb')])
-    readLayersAgain()
+    readLayersAgain(Promise.resolve())
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
     first.resolve()
     await new Promise((resolve) => setTimeout(resolve))
