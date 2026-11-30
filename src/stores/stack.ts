@@ -5,10 +5,9 @@ import { blobAt, readTexts, readVersions } from '@/lib/changes'
 import { generatedRules } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
 import { readFileSummaries, type ChangedFileSummary } from '@/lib/pull'
-import { pullState } from '@/lib/queries'
 import { sameRef, subjectKey } from '@/lib/refs'
-import { baseLayer, unmerged, type Layer } from '@/lib/stack'
-import { BASE, otherTicks, readFile, type Reading } from '@/lib/ticks'
+import { baseLayer, ended, unmerged, type Layer } from '@/lib/stack'
+import { BASE, readTicked, type Reading } from '@/lib/ticks'
 
 import { client, items } from './data'
 import { generatedByText, pull, ticksIn, viewedOfAll } from './pull'
@@ -16,23 +15,19 @@ import { settings } from './settings'
 import { pullPart, showPull } from './view'
 
 /**
- * The open pull request's stack. Its page was read when it opened, and the list hears sooner of a layer merged or
- * closed since, which no longer merges with the others: that layer counts as the list says.
+ * The open pull request's stack. Its page was read when it opened, and the list hears sooner of a layer merged since,
+ * which no longer merges with the others: that layer counts as merged. A closed one may open again, so the page waits
+ * to read that itself.
  */
 export const openStack = computed(() => {
   const stack = pull.value?.stack
-  if (!stack || !stack.layers.some(ended)) return stack ?? null
-  const layers = stack.layers.map((layer) => {
-    const copy = ended(layer)
-    return copy ? { ...layer, state: pullState(copy.state, false), checks: null, merge: null } : layer
-  })
-  return { ...stack, layers }
+  if (!stack || !stack.layers.some(endedOnList)) return stack ?? null
+  return { ...stack, layers: stack.layers.map((layer) => endedOnList(layer) ?? layer) }
 })
 
-/** The list's copy of a layer still to merge on its page, where the list says it merged or closed since. */
-function ended(layer: Layer) {
-  const copy = items.value.get(layer.id)
-  return unmerged(layer) && copy && copy.state !== 'open' ? copy : null
+/** A layer still to merge on its page, as merged once the list has it so. */
+function endedOnList(layer: Layer): Layer | null {
+  return unmerged(layer) && items.value.get(layer.id)?.state === 'merged' ? ended(layer, 'merged') : null
 }
 
 /** The open pull request, as its stack lists it. */
@@ -98,13 +93,22 @@ watch(client, () => {
   versionsAsked.clear()
 })
 
-/** Reads the files of the stack's other layers still to merge, those not read yet: once the stack is on screen. */
+/**
+ * Reads the files of the stack's other layers still to merge, those not read yet, once the stack is on screen. What
+ * GitHub failed to give before is asked for again.
+ */
 export function readLayers() {
   const gh = client.value
   const open = openLayer.value
   const layers = (openStack.value?.layers ?? []).filter(
     (layer) => layer !== open && unmerged(layer) && !filesAsked.has(filesKey(layer)),
   )
+  for (const [at, version] of versions)
+    if (version === null) {
+      versions.delete(at)
+      versionsAsked.delete(at)
+    }
+  if (gh) void readVersionsOf(gh, versionsWanted.value)
   if (!gh || !layers.length) return
   for (const layer of layers) filesAsked.add(filesKey(layer))
   void readFilesOf(gh, layers)
@@ -112,24 +116,29 @@ export function readLayers() {
 
 async function readFilesOf(gh: GitHub, layers: Layer[]) {
   const repo = layers[0].ref.repo
+  // A .gitattributes GitHub couldn't give fails its layer's read: without it, generated files would count.
   const attributes = readTexts(
     gh,
     repo,
     layers.map((layer) => blobAt(layer.headOid, '.gitattributes')),
-  ).then((found) => found.map(({ content }) => ('text' in content ? content.text : null)))
+  ).then((found) =>
+    found.map(({ content }) => ('text' in content ? content.text : 'failed' in content ? undefined : null)),
+  )
   await Promise.all(
     layers.map(async (layer, index) => {
       const key = filesKey(layer)
       let read: LayerFiles | 'failed'
       try {
-        read = { files: await readFileSummaries(gh, layer.id), attributes: (await attributes)[index] }
+        const files = await readFileSummaries(gh, layer.id)
+        const found = (await attributes)[index]
+        if (found === undefined) throw new Error('No .gitattributes')
+        read = { files, attributes: found }
       } catch {
-        // Read again once the stack is on screen again.
         read = 'failed'
-        filesAsked.delete(key)
       }
-      // Another workspace's token sees other ticks.
-      if (client.value === gh) layerFiles.set(key, read)
+      if (client.value !== gh) return
+      layerFiles.set(key, read)
+      if (read === 'failed') filesAsked.delete(key)
     }),
   )
 }
@@ -146,15 +155,19 @@ const versionsWanted = computed(() =>
   }),
 )
 
-watch(versionsWanted, async (wanted) => {
-  const gh = client.value
-  const repo = openStack.value && pull.value?.ref.repo
+watch(versionsWanted, (wanted) => {
+  if (client.value) void readVersionsOf(client.value, wanted)
+})
+
+/** Reads the versions not asked for yet. One GitHub couldn't give is null until readLayers() asks for it again. */
+async function readVersionsOf(gh: GitHub, wanted: string[]) {
+  const repo = pull.value?.ref.repo
   const fresh = wanted.filter((at) => !versionsAsked.has(at))
-  if (!gh || !repo || !fresh.length) return
+  if (!repo || !fresh.length) return
   for (const at of fresh) versionsAsked.add(at)
   const found = await readVersions(gh, repo, fresh)
   if (client.value === gh) for (const at of fresh) versions.set(at, found.get(at) ?? null)
-})
+}
 
 function hasOwnTicks(key: string, path: string) {
   const own = ticksIn(key, path)
@@ -177,8 +190,7 @@ function readingIn(layer: Layer, file: ChangedFileSummary): Reading | undefined 
   if (to === undefined || base === undefined) return undefined
   // Without its last version, GitHub's tick alone says. Without its first, ticks on its commits lead nowhere.
   if (to === null) return byGitHub
-  const others = otherTicks([], onGitHub, to)
-  return readFile(ticksIn(key, file.path), others, { from: BASE, to }, base ?? undefined, onGitHub === 'DISMISSED')
+  return readTicked(ticksIn(key, file.path), [], { state: onGitHub, head: to }, { from: BASE, to }, base ?? undefined)
 }
 
 /** A layer's progress: still being read, or null for a merged or closed one, or one GitHub didn't list. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { baseLayer, mergeOf, toStack, type Layer, type RawStack } from '@/lib/stack'
+import { baseLayer, mergeOf, STACK, toStack, type Layer, type RawStack } from '@/lib/stack'
 
 const REPO = 'acme/web'
 
@@ -24,14 +24,14 @@ function entry(number: number, position: number, extra: Partial<NonNullable<RawE
       headRefName: `layer-${position}`,
       baseRefOid: `base${position}`,
       headRefOid: `head${position}`,
-      commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
+      statusCheckRollup: { state: 'SUCCESS' },
       ...extra,
     },
   }
 }
 
 const stackOf = (...entries: (RawEntry | null)[]) =>
-  toStack({ number: 9, baseRefName: 'main', entries: { nodes: entries } }, REPO)!
+  toStack({ number: 9, size: entries.length, baseRefName: 'main', entries: { nodes: entries } }, REPO)!
 
 const at = (layers: Layer[]) => layers.map((layer) => layer.ref.number)
 
@@ -52,12 +52,16 @@ describe('reading a stack', () => {
     expect(draft).toMatchObject({ state: 'draft', review: 'draft', checks: 'success', merge: 'conflicts' })
   })
 
+  it('asks for its layers in one list: a list inside each layer would cost the page a point more', () => {
+    expect(STACK.match(/\b(?:first|last):/g)).toHaveLength(1)
+  })
+
   it('is none outside a stack', () => {
     expect(toStack(null, REPO)).toBeNull()
   })
 })
 
-const checks = (state: string) => ({ commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] } })
+const checks = (state: string) => ({ statusCheckRollup: { state } })
 
 describe('merging a layer', () => {
   const stack = stackOf(entry(11, 1, { state: 'MERGED' }), entry(12, 2), entry(13, 3), entry(14, 4))
@@ -101,10 +105,15 @@ describe('merging a layer', () => {
     expect(mergeOf(approved, approved.layers[0])).toMatchObject({ checks: 'passing', reviews: 'approved' })
   })
 
+  it('says checks pass on the layers that have them', () => {
+    const some = stackOf(entry(11, 1, { statusCheckRollup: null }), entry(12, 2))
+    expect(at(mergeOf(some, some.layers[1])!.checked)).toEqual([12])
+  })
+
   it("says nothing of checks no layer has, nor of reviews a draft can't tell", () => {
     const quiet = stackOf(
-      entry(11, 1, { commits: { nodes: [] } }),
-      entry(12, 2, { isDraft: true, commits: { nodes: [] } }),
+      entry(11, 1, { statusCheckRollup: null }),
+      entry(12, 2, { isDraft: true, statusCheckRollup: null }),
     )
     expect(mergeOf(quiet, quiet.layers[1])).toMatchObject({ checks: null, reviews: null })
   })

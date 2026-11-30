@@ -49,16 +49,16 @@ export function displayRepo(fullName: string): string {
 }
 
 /** The stack a listed pull request is in, as the list's filter names it, or null. */
-export function stackOf(item: ListItem): string | null {
+function stackValueOf(item: ListItem): string | null {
   const repo = repos.value.get(item.repoId)
   return repo && item.stack ? stackValue(repo.fullName, item.stack.number) : null
 }
 
-/** The pull requests of each stack the list holds, bottom first, by stackOf(). */
+/** The pull requests of each stack the list holds, bottom first, by their stack's value. */
 const stacks = computed(() => {
   const found = new Map<string, Item[]>()
   for (const item of items.value.values()) {
-    const stack = item.kind === 'pr' ? stackOf(item) : null
+    const stack = item.kind === 'pr' ? stackValueOf(item) : null
     if (stack) found.set(stack, [...(found.get(stack) ?? []), item])
   }
   for (const layers of found.values()) layers.sort((a, b) => a.stack!.position - b.stack!.position)
@@ -66,21 +66,21 @@ const stacks = computed(() => {
 })
 
 /**
- * Where a listed pull request sits in its stack, as big as the list knows the stack to be: a merged one isn't read
- * again, so its own copy misses layers put on top since.
+ * The stack a listed pull request is in, as the list's filter names it, and where it sits there, in a stack as big as
+ * the list knows it to be: a merged one isn't read again, so its own copy misses layers put on top since.
  */
-export function stackPlace(item: ListItem): StackPlace | null {
-  const stack = stackOf(item)
-  if (!stack || !item.stack) return null
-  const size = Math.max(...(stacks.value.get(stack) ?? []).map((layer) => layer.stack!.size))
-  return { ...item.stack, size: Math.max(size, item.stack.size) }
+export function stackOf(item: ListItem): { value: string; place: StackPlace } | null {
+  const value = stackValueOf(item)
+  if (!value || !item.stack) return null
+  const size = Math.max(item.stack.size, ...(stacks.value.get(value) ?? []).map((layer) => layer.stack!.size))
+  return { value, place: { ...item.stack, size } }
 }
 
 /** The open pull requests below one in its stack, bottom first: they merge with it, so it waits on them. */
 export function waitingOn(item: ListItem): Item[] {
-  const stack = stackOf(item)
+  const value = stackValueOf(item)
   const position = item.stack?.position ?? 0
-  return (stack ? (stacks.value.get(stack) ?? []) : []).filter(
+  return (value ? (stacks.value.get(value) ?? []) : []).filter(
     (layer) => layer.state === 'open' && layer.stack!.position < position,
   )
 }

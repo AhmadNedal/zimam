@@ -93,6 +93,25 @@ export const otherTicks = (renamed: readonly string[], onGitHub: GitHubTick | un
   onGitHub === 'VIEWED' ? [...renamed, changeKey(BASE, head)] : [...renamed]
 
 /**
+ * How a file's change reads by its own ticks, those under its other names, and GitHub's tick on the file as the head
+ * has it, which a change since may have taken off.
+ */
+export const readTicked = (
+  own: FileTicks,
+  renamed: readonly string[],
+  gitHub: { state: GitHubTick | undefined; head: string } | undefined,
+  change: { from: string; to: string },
+  base: string | undefined,
+) =>
+  readFile(
+    own,
+    gitHub ? otherTicks(renamed, gitHub.state, gitHub.head) : renamed,
+    change,
+    base,
+    gitHub?.state === 'DISMISSED',
+  )
+
+/**
  * A file's own ticks once its change is ticked viewed, or unticked. A tick is new reading, so what was unticked by hand
  * on the file goes. Unticked, a change that the other ticks would still count stays unticked by hand.
  */

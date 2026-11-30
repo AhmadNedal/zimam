@@ -17,6 +17,8 @@ const fake = vi.hoisted(() => ({
   opened: [] as { number: number; part: string }[],
 }))
 const store = vi.hoisted(() => ({}) as Record<string, any>)
+// A text GitHub couldn't give.
+const FAILED = 'failed'
 
 vi.mock('@/lib/pull', () => ({
   readFileSummaries: async (_gh: unknown, id: string) => {
@@ -32,6 +34,7 @@ vi.mock('@/lib/changes', async (original) => ({
   readTexts: async (_gh: unknown, _repo: string, at: string[]) =>
     at.map((each) => {
       const text = fake.attributes.get(each)
+      if (text === FAILED) return { content: { failed: true }, version: undefined }
       return { content: text === undefined ? { missing: true } : { text }, version: undefined }
     }),
   readVersions: async (_gh: unknown, _repo: string, at: string[]) => {
@@ -100,7 +103,7 @@ const file = (path: string, viewedOnGitHub: ChangedFileSummary['viewedOnGitHub']
 
 /** Opens the pull request of the layer at `position` in a stack of these layers, and puts the stack on screen. */
 async function openAt(position: number, layers: Layer[]) {
-  const stack: Stack = { number: 9, base: 'main', layers }
+  const stack: Stack = { number: 9, size: layers.length, base: 'main', layers }
   store.pull.value = { ref: layers[position - 1].ref, stack }
   readLayers()
   await vi.waitFor(() => expect([...progress.value.values()]).not.toContain('reading'))
@@ -202,7 +205,7 @@ describe("a stack's progress", () => {
     const read = { resolve: () => {} }
     fake.hold = new Promise<void>((resolve) => (read.resolve = resolve))
     fake.files.set('P1', [file('a.rb', 'VIEWED')])
-    store.pull.value = { ref: layer(2).ref, stack: { number: 9, base: 'main', layers: [layer(1), layer(2)] } }
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, size: 2, base: 'main', layers: [layer(1), layer(2)] } }
     readLayers()
     store.client.value = {}
     await nextTick()
@@ -220,6 +223,27 @@ describe("a stack's progress", () => {
     await nextTick()
     await openAt(2, [layer(1), layer(2)])
     expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+  })
+
+  it(".gitattributes GitHub couldn't give fails its layer's read, which is read again, as generated files would count", async () => {
+    fake.files.set('P1', [file('a.rb'), file('docs/api.md')])
+    fake.attributes.set('head1:.gitattributes', FAILED)
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toBeNull()
+    fake.attributes.set('head1:.gitattributes', 'docs/** linguist-generated')
+    readLayers()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
+  })
+
+  it("asks again for versions GitHub couldn't give, once the stack is on screen again", async () => {
+    fake.files.set('P1', [file('a.rb')])
+    store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['^>a1'] }
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+    fake.versions.set('head1:a.rb', 'a1')
+    fake.versions.set('base1:a.rb', '')
+    readLayers()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
   })
 
   it('reads a layer once for its head, and again after a push to it', async () => {
@@ -251,7 +275,10 @@ describe("the stack's whole progress", () => {
 
 describe("the stack's layers", () => {
   it('count a layer the list knows merged since its page was read as merged', () => {
-    store.pull.value = { ref: layer(3).ref, stack: { number: 9, base: 'main', layers: [layer(1), layer(2), layer(3)] } }
+    store.pull.value = {
+      ref: layer(3).ref,
+      stack: { number: 9, size: 3, base: 'main', layers: [layer(1), layer(2), layer(3)] },
+    }
     store.items.value = new Map([['P1', { id: 'P1', state: 'merged' }]])
     expect(openStack.value?.layers.map((each) => each.state)).toEqual(['merged', 'open', 'open'])
     store.items.value = new Map()
@@ -261,13 +288,16 @@ describe("the stack's layers", () => {
 
 describe('moving through a stack', () => {
   it('opens the layer below or above on the part open, and does nothing past either end', () => {
-    store.pull.value = { ref: layer(2).ref, stack: { number: 9, base: 'main', layers: [layer(1), layer(2), layer(3)] } }
+    store.pull.value = {
+      ref: layer(2).ref,
+      stack: { number: 9, size: 3, base: 'main', layers: [layer(1), layer(2), layer(3)] },
+    }
     expect([stepLayer(-1), stepLayer(1)]).toEqual([true, true])
     expect(fake.opened).toEqual([
       { number: 11, part: 'stack' },
       { number: 13, part: 'stack' },
     ])
-    store.pull.value = { ref: layer(1).ref, stack: { number: 9, base: 'main', layers: [layer(1)] } }
+    store.pull.value = { ref: layer(1).ref, stack: { number: 9, size: 1, base: 'main', layers: [layer(1)] } }
     expect([stepLayer(-1), stepLayer(1)]).toEqual([false, false])
   })
 })

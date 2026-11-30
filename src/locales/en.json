@@ -652,6 +652,7 @@
     "stack": {
       "layers": "Pull requests of stack {n}",
       "base": "the stack's base",
+      "reading": "Counting the files you viewed",
       "conflicts": "Conflicts",
       "under": "Open {n}, the pull request this one goes into",
       "mergesWith": "Merging {n} merges {layers} with it, into {base}",

@@ -3,6 +3,7 @@
 // reader viewed; then what merging the open layer merges with it, and what keeps them from merging. Zimam only shows
 // the stack: GitHub merges and restacks it.
 import UIcon from '@nuxt/ui/components/Icon.vue'
+import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -27,12 +28,14 @@ watch(
   { immediate: true },
 )
 
-// The layers from the top down, with how much of each the reader viewed, once it's read.
+// The layers from the top down, each with its review where it says something, and how much of it the reader viewed:
+// still being read, or none to show for one merged, closed or GitHub didn't list.
 const rows = computed(() =>
-  (openStack.value?.layers ?? []).toReversed().map((layer) => {
-    const found = progress.value.get(layer.position)
-    return { layer, viewed: found === 'reading' ? null : (found ?? null) }
-  }),
+  (openStack.value?.layers ?? []).toReversed().map((layer) => ({
+    layer,
+    review: toldReview(layer.review),
+    viewed: progress.value.get(layer.position) ?? null,
+  })),
 )
 const number = (layer: Layer) => formatHash(layer.ref.number)
 const numbers = (layers: Layer[]) => formatList(layers.map(number))
@@ -56,7 +59,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
   <div v-if="openStack" class="text-[13px]">
     <ol class="relative py-1" :aria-label="t('pull.stack.layers', { n: formatHash(openStack.number) })">
       <li
-        v-for="({ layer, viewed }, index) in rows"
+        v-for="({ layer, review, viewed }, index) in rows"
         :key="layer.id"
         class="relative flex gap-3 ps-4 pe-4 transition-colors"
         :class="layer === openLayer ? 'picked' : 'hover:bg-elevated/60'"
@@ -93,19 +96,20 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
                 <span class="sr-only">{{ t(`filters.checks.${layer.checks}`) }}</span>
               </span>
             </UTooltip>
-            <span v-if="toldReview(layer.review)" class="inline-flex items-center gap-1">
-              <UIcon
-                :name="REVIEW_LOOKS[toldReview(layer.review)!].icon"
-                class="size-3.5"
-                :class="REVIEW_LOOKS[toldReview(layer.review)!].color"
-              />
-              {{ t(`filters.review.${toldReview(layer.review)}`) }}
+            <span v-if="review" class="inline-flex items-center gap-1">
+              <UIcon :name="REVIEW_LOOKS[review!].icon" class="size-3.5" :class="REVIEW_LOOKS[review!].color" />
+              {{ t(`filters.review.${review}`) }}
             </span>
             <span v-if="layer.merge === 'conflicts'" class="tag text-error">{{ t('pull.stack.conflicts') }}</span>
             <LineCounts :additions="layer.additions" :deletions="layer.deletions" />
           </span>
-          <!-- A layer viewed whole says so, as a commit does. -->
-          <ViewedMark v-if="viewed && viewed.of && viewed.n === viewed.of" class="mt-2 block text-[12px]" />
+          <!-- A layer viewed whole says so, as a commit does. One still being counted keeps its line. -->
+          <span v-if="viewed === 'reading'" class="mt-2 flex items-center gap-2 text-[12px]">
+            <span class="h-0.5 w-24 shrink-0 rounded-full bg-accented" />
+            <USkeleton class="h-3 w-20" />
+            <span class="sr-only">{{ t('pull.stack.reading') }}</span>
+          </span>
+          <ViewedMark v-else-if="viewed && viewed.of && viewed.n === viewed.of" class="mt-2 block text-[12px]" />
           <span v-else-if="viewed" class="mt-2 flex items-center gap-2 text-[12px] text-muted">
             <span class="h-0.5 w-24 shrink-0 overflow-hidden rounded-full bg-accented">
               <span
@@ -164,7 +168,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
         </li>
         <li v-if="merging.checks === 'passing'" class="flex gap-1.5 text-toned">
           <UIcon :name="CHECK_LOOKS.success.icon" class="mt-px size-3.5 shrink-0" />
-          {{ t('pull.stack.checksPass', { layers: numbers(merging.layers) }) }}
+          {{ t('pull.stack.checksPass', { layers: numbers(merging.checked) }) }}
         </li>
         <li v-else-if="merging.checks === 'running'" class="flex gap-1.5 text-toned">
           <UIcon :name="CHECK_LOOKS.pending.icon" class="mt-px size-3.5 shrink-0 text-warning" />

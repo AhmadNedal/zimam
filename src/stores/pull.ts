@@ -38,7 +38,7 @@ import {
   type PullPart,
 } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
-import { BASE, onAllChanges, otherTicks, readFile, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
+import { BASE, onAllChanges, otherTicks, readTicked, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
 import type { FileMode, Item } from '@/types'
 
 import { branchOpened } from './branches'
@@ -897,7 +897,7 @@ const viewedOnGitHub = computed(() => new Map(pull.value?.files.map((file) => [f
 /** GitHub's own tick on a file, which is on all the changes: VIEWED, DISMISSED once a change took it off, or none. */
 function gitHubOf(file: PullFile) {
   const whole = wholeFiles.value.get(file.path)
-  return whole && { state: viewedOnGitHub.value.get(whole.path), at: lastVersion(whole) }
+  return whole && { state: viewedOnGitHub.value.get(whole.path), head: lastVersion(whole) }
 }
 
 // A file's ticks by path. Only a list is ticks: the record's object has names of its own, like `constructor`.
@@ -909,14 +909,18 @@ function ticksAt(record: Record<string, string[]> | undefined, path: string | nu
 /** A file's own ticks, under its path in a diff. */
 const ownOf = (file: PullFile): FileTicks => ticksIn(session.value?.key ?? '', file.path)
 
-/** The ticks a file reads by besides its own: those under its names before or after a rename, and GitHub's own tick. */
-function othersOf(file: PullFile): string[] {
+/** A file's ticks under its names before or after a rename. */
+function renamedTicks(file: PullFile): string[] {
   const whole = wholeFiles.value.get(file.path)
   const names = new Set([file.oldPath, whole?.path, whole?.oldPath])
   names.delete(file.path)
-  const ticks = [...names].flatMap((name) => ticksAt(seenNow.value?.ticked, name))
+  return [...names].flatMap((name) => ticksAt(seenNow.value?.ticked, name))
+}
+
+/** The ticks a file reads by besides its own: under its other names, and GitHub's own. */
+function othersOf(file: PullFile): string[] {
   const onGitHub = gitHubOf(file)
-  return onGitHub ? otherTicks(ticks, onGitHub.state, onGitHub.at) : ticks
+  return otherTicks(renamedTicks(file), onGitHub?.state, onGitHub?.head ?? '')
 }
 
 /** How a file's change in a run's diff, or all the changes' (null), reads, or undefined while that can't be told. */
@@ -924,7 +928,7 @@ function readingOf(file: PullFile, run: Scope | null): Reading | undefined {
   const s = session.value
   const change = s && changeOf(s, file, run)
   if (!s || !change) return undefined
-  return readFile(ownOf(file), othersOf(file), change, baseVersion(s, file), gitHubOf(file)?.state === 'DISMISSED')
+  return readTicked(ownOf(file), renamedTicks(file), gitHubOf(file), change, baseVersion(s, file))
 }
 
 const readings = computed(() => new Map(listed.value.map((file) => [file.path, readingOf(file, scope.value)])))
@@ -1069,7 +1073,7 @@ const LISTED = {
   // A stack is its number and size. A copy kept from before Zimam read stacks says nothing of them.
   stack: {
     onList: ({ stack }: Item): Said => (stack ? `${stack.number} ${stack.size}` : null),
-    onPage: ({ stack }: Pull): Said => (stack ? `${stack.number} ${stack.layers.length}` : null),
+    onPage: ({ stack }: Pull): Said => (stack ? `${stack.number} ${stack.size}` : null),
     known: true,
   },
 }

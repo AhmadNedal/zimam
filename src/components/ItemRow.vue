@@ -21,7 +21,7 @@ import StackChip from '@/components/StackChip.vue'
 import { pullState, stateOf } from '@/lib/queries'
 import { formatHash, formatList, formatNumber, fullDate, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { FRESH_MS, itemBranches, itemRef, stackOf, stackPlace, waitingOn } from '@/stores/data'
+import { FRESH_MS, itemBranches, itemRef, stackOf, waitingOn } from '@/stores/data'
 import { settings } from '@/stores/settings'
 import { showCompare, showIssue, showPull } from '@/stores/view'
 import type { ListItem } from '@/types'
@@ -166,7 +166,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
           ><span class="sr-only" dir="auto">{{ stateText }}: </span><template v-if="compact">{{ item.title }}</template
           ><bdi v-else>{{ item.title }}</bdi></a
         >
-        <StackChip v-if="stack && compact" :place="stackPlace(item)!" :stack="stack" :tip="tip" />
+        <StackChip v-if="stack && compact" :place="stack.place" :stack="stack.value" :tip="tip" />
         <template v-if="settings.show.labels">
           <LabelTag v-for="label in labels" :key="label.name" :label="label" class="shrink-0" />
           <component :is="tip" v-if="moreLabels.length" :text="formatList(moreLabels)">
@@ -182,7 +182,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
         <span class="font-mono text-xs text-toned" dir="ltr"
           >{{ repoName }}<span v-if="item.number !== null" class="text-muted">#{{ item.number }}</span></span
         >
-        <StackChip v-if="stack" :place="stackPlace(item)!" :stack="stack" :tip="tip" />
+        <StackChip v-if="stack" :place="stack.place" :stack="stack.value" :tip="tip" />
         <span v-if="waitsOn.length">{{ t('item.stack.waitsOn', { numbers: formatList(waitsOn) }) }}</span>
         <span v-if="archived">{{ t('item.archived') }}</span>
         <!-- Out of the Tab order, like the faces: the row's stops are its title, its stack and its checks. -->

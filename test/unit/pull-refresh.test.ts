@@ -760,7 +760,7 @@ describe('reading the open pull request again', () => {
 const layers = (size: number) => Array.from({ length: size }, (_, at) => ({ position: at + 1 }) as Layer)
 
 describe('a pull request in a stack', () => {
-  const stack = { number: 9, base: 'main', layers: [] }
+  const stack = { number: 9, size: 2, base: 'main', layers: [] }
 
   it("has the stack part only in a stack, and while its page is read, when the list's copy or the address says", async () => {
     const again = async (read: Pull) => {
@@ -790,9 +790,10 @@ describe('a pull request in a stack', () => {
 
   it('reads it again when the list hears of a layer put on its stack', async () => {
     listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 1, size: 2 } })
+    // GitHub lists a layer fewer than it counts, as one the token can't read: the size is what's compared.
     await opened(
-      pullAt('h1', { stack: { ...stack, layers: layers(2) } }),
-      pullAt('h1', { stack: { ...stack, layers: layers(3) } }),
+      pullAt('h1', { stack: { ...stack, size: 2, layers: layers(1) } }),
+      pullAt('h1', { stack: { ...stack, size: 3, layers: layers(2) } }),
     )
     expect(github.pullReads).toBe(1)
     // A sync: the stack grew, though the pull request didn't change.
@@ -800,7 +801,7 @@ describe('a pull request in a stack', () => {
     listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 1, size: 3 } })
     await flushPromises()
     expect(github.pullReads).toBe(2)
-    expect(pull.value?.stack?.layers).toHaveLength(3)
+    expect(pull.value?.stack?.size).toBe(3)
   })
 
   it('counts all its changes as its stack does, without generated files, and tells those only their texts mark', async () => {

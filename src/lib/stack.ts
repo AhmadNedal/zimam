@@ -3,7 +3,7 @@
 // Layers stay in their stack once merged. Zimam only shows a stack: GitHub merges and restacks it.
 import type { Checks, Merge, PullState, Review } from '@/types'
 
-import { pullState, STATUS, toState, toStatus, type RawItem } from './queries'
+import { pullState, toState, toStatus, type RawItem, type RawStatus } from './queries'
 import type { IssueRef } from './refs'
 
 /** A pull request of a stack, as its neighbors' pages show it. */
@@ -30,6 +30,8 @@ export interface Layer {
 
 export interface Stack {
   number: number
+  /** How many layers GitHub counts in it, whatever it lists. */
+  size: number
   /** The branch the bottom layer goes into, which a merge lands on. */
   base: string
   /** Bottom first. */
@@ -39,26 +41,30 @@ export interface Stack {
 // A stack longer than this lists its lowest layers only: GitHub has no such stacks to show yet.
 const LAYERS = 50
 
-const LAYER = `id number title url state isDraft reviewDecision ${STATUS} additions deletions
+// Each layer's checks come from the pull request's own rollup: a list of its commits inside each layer would cost the
+// page a point more.
+const LAYER = `id number title url state isDraft reviewDecision mergeable statusCheckRollup { state } additions deletions
   baseRefName headRefName baseRefOid headRefOid`
 
-/** A pull request's stack, with its layers, for its page's query. One point, as without it. */
-export const STACK = `stack { number baseRefName entries(first: ${LAYERS}) { nodes { position pullRequest { ${LAYER} } } } }`
+/** A pull request's stack, with its layers, for its page's query, which costs no point more for it. */
+export const STACK = `stack { number size baseRefName entries(first: ${LAYERS}) { nodes { position pullRequest { ${LAYER} } } } }`
 
 type RawLayer = Pick<
   RawItem,
-  'id' | 'number' | 'title' | 'url' | 'state' | 'isDraft' | 'reviewDecision' | 'mergeable' | 'commits'
-> & {
-  additions: number
-  deletions: number
-  baseRefName: string
-  headRefName: string
-  baseRefOid: string
-  headRefOid: string
-}
+  'id' | 'number' | 'title' | 'url' | 'state' | 'isDraft' | 'reviewDecision' | 'mergeable'
+> &
+  Pick<RawStatus, 'statusCheckRollup'> & {
+    additions: number
+    deletions: number
+    baseRefName: string
+    headRefName: string
+    baseRefOid: string
+    headRefOid: string
+  }
 
 export interface RawStack {
   number: number
+  size: number
   baseRefName: string
   entries: { nodes: ({ position: number; pullRequest: RawLayer | null } | null)[] }
 }
@@ -89,8 +95,21 @@ export function toStack(raw: RawStack | null | undefined, repo: string): Stack |
       },
     ]
   })
-  return { number: raw.number, base: raw.baseRefName, layers: layers.toSorted((a, b) => a.position - b.position) }
+  return {
+    number: raw.number,
+    size: raw.size,
+    base: raw.baseRefName,
+    layers: layers.toSorted((a, b) => a.position - b.position),
+  }
 }
+
+/** A layer as it is once merged or closed: like toStatus(), with no checks or conflicts that still matter. */
+export const ended = (layer: Layer, state: 'merged' | 'closed'): Layer => ({
+  ...layer,
+  state,
+  checks: null,
+  merge: null,
+})
 
 /** Whether a layer is still to merge: open, or a draft. */
 export const unmerged = (layer: Layer) => layer.state === 'open' || layer.state === 'draft'
@@ -108,9 +127,10 @@ export type Blocker = 'draft' | 'conflicts' | 'failing' | 'changes' | 'required'
  * their checks and reviews stand besides. None once it's merged or closed.
  */
 interface Merging {
-  /** The layer merged, the layers below it it takes along, bottom first, and those of them all whose checks run. */
+  /** The layer merged, the layers below it it takes along, bottom first, and those of them all with checks, and running. */
   layer: Layer
   below: Layer[]
+  checked: Layer[]
   running: Layer[]
   layers: Layer[]
   blockers: { layer: Layer; blocker: Blocker }[]
@@ -125,17 +145,16 @@ export function mergeOf(stack: Stack, layer: Layer): Merging | null {
   const layers = stack.layers.filter((each) => each.position <= layer.position && unmerged(each))
   const found = layers.flatMap((each) => blockersOf(each).map((blocker) => ({ layer: each, blocker })))
   const blocked = (blockers: Blocker[]) => found.some(({ blocker }) => blockers.includes(blocker))
+  const checked = layers.filter((each) => each.checks !== null)
+  const running = checked.filter((each) => each.checks === 'pending')
   return {
     layer,
     below: layers.slice(0, -1),
-    running: layers.filter((each) => each.checks === 'pending'),
+    checked,
+    running,
     layers,
     blockers: found,
-    checks: layers.some((each) => each.checks === 'pending')
-      ? 'running'
-      : blocked(['failing']) || layers.every((each) => each.checks === null)
-        ? null
-        : 'passing',
+    checks: running.length ? 'running' : blocked(['failing']) || !checked.length ? null : 'passing',
     reviews: blocked(['changes', 'required', 'draft'])
       ? null
       : layers.every((each) => each.review === 'approved')
