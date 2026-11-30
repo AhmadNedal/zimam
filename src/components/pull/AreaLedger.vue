@@ -116,11 +116,11 @@ function onKey(event: KeyboardEvent) {
             </span>
             <span class="block h-1 w-full">
               <span
-                class="block h-full rounded-full bg-(--ui-text-dimmed)/45 transition-[width] duration-300"
-                :style="{ width: `${(100 * share.lines) / widest}%` }"
+                class="block h-full origin-left rounded-full bg-(--ui-text-dimmed)/45 transition-transform duration-300 rtl:origin-right"
+                :style="{ transform: `scaleX(${share.lines / widest})` }"
               />
             </span>
-            <span class="flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
+            <span class="flex flex-wrap items-center gap-x-3 text-[12px] text-muted">
               <LineCounts :additions="share.additions" :deletions="share.deletions" />
               <span>{{ filesOf(share) }}</span>
               <span class="inline-flex items-center gap-1" :class="share.viewed === share.files.length && 'text-toned'">
@@ -139,7 +139,7 @@ function onKey(event: KeyboardEvent) {
           <li
             v-for="file in share.files"
             :key="file.path"
-            class="group relative flex items-start gap-1 py-1 ps-6 pe-4 transition-colors hover:bg-elevated/60"
+            class="group relative flex items-start py-1 ps-6 pe-4 transition-colors hover:bg-elevated/60"
             :class="activeFile === file.path ? 'text-highlighted' : 'text-toned'"
           >
             <button
