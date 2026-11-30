@@ -52,6 +52,22 @@ describe('useKeys', () => {
     expect(views.mock.calls.map((call) => call[1])).toEqual([0, 8])
   })
 
+  it("takes a Latin sign from another layout by where it is, as Arabic's Shift and [ types <, and not elsewhere", () => {
+    const steps: string[] = []
+    answering({ layers: [() => steps.push('down'), () => steps.push('up')] })
+    // An Arabic layout: its letter keys say so, and it puts { and } on V and C.
+    press({ key: 'ت', code: 'KeyJ' })
+    press({ key: '<', code: 'BracketLeft', shiftKey: true })
+    press({ key: '>', code: 'BracketRight', shiftKey: true })
+    press({ key: '{', code: 'KeyV', shiftKey: true })
+    expect(steps).toEqual(['down', 'up'])
+    // A Latin layout that puts { where another key is, as Dvorak does.
+    press(j)
+    press({ key: '{', code: 'Minus', shiftKey: true })
+    press({ key: '?', code: 'BracketLeft', shiftKey: true })
+    expect(steps).toEqual(['down', 'up', 'down'])
+  })
+
   it('takes a key from another layout by where it is: ت is j, ؟ is ?', () => {
     const rows = vi.fn()
     const help = vi.fn()

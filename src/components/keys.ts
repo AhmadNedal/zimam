@@ -116,13 +116,29 @@ const SIGNS: Record<string, [string, string]> = {
   Period: ['.', '>'],
 }
 
+// Whether the layout puts Latin letters on the letter keys. Any letter key pressed says, typing too; before one is, the
+// browser says where it can.
+let latin = true
+function learnLayout(event: KeyboardEvent) {
+  if (/^Key[A-Z]$/.test(event.code) && event.key.length === 1) latin = /^[a-z]$/i.test(event.key)
+}
+type LayoutMap = { get: (code: string) => string | undefined }
+const keyboard = (globalThis.navigator as { keyboard?: { getLayoutMap?: () => Promise<LayoutMap> } } | undefined)
+  ?.keyboard
+keyboard
+  ?.getLayoutMap?.()
+  .then((map) => (latin = /^[a-z]$/i.test(map.get('KeyJ') ?? 'j')))
+  .catch(() => {})
+
 /**
  * The key's name. A Latin layout says what the key is, so `j` is wherever the layout puts it. Another layout says only
- * where it is, so `j` is the key a Latin layout puts there: an Arabic layout's ت.
+ * where it is, so `j` is the key a Latin layout puts there: an Arabic layout's ت. That goes for its signs too, even the
+ * Latin ones it puts elsewhere: Arabic's Shift and `[` types `<`, and is `{`.
  */
 function nameOf(event: KeyboardEvent): string {
   const { key, code, shiftKey } = event
-  if (key.length === 1 && key >= '!' && key <= '~') return key
+  const byPlace = !latin && (/^Key[A-Z]$/.test(code) || code in SIGNS)
+  if (!byPlace && key.length === 1 && key >= '!' && key <= '~') return key
   if (/^Key[A-Z]$/.test(code)) return shiftKey ? code[3] : code[3].toLowerCase()
   if (/^Digit\d$/.test(code)) return code[5]
   if (code in SIGNS) return SIGNS[code][shiftKey ? 1 : 0]
@@ -168,6 +184,7 @@ const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable=
 const HOLDING = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
 
 addEventListener('keydown', (event) => {
+  learnLayout(event)
   if (event.defaultPrevented || event.isComposing || modified(event)) return
   if (nothingFocused() && SCROLLING.has(event.key)) return focusMain()
   const target = event.target instanceof Element ? event.target : null
