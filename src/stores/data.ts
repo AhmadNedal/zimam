@@ -48,6 +48,26 @@ export function displayRepo(fullName: string): string {
   return oneOwner.value ? (fullName.split('/')[1] ?? fullName) : fullName
 }
 
+/** The open pull requests of each stack the list holds, bottom first, by repository and stack number. */
+const stacks = computed(() => {
+  const found = new Map<string, Item[]>()
+  for (const item of items.value.values()) {
+    if (item.kind !== 'pr' || item.state !== 'open' || !item.stack) continue
+    const key = `${item.repoId} ${item.stack.number}`
+    found.set(key, [...(found.get(key) ?? []), item])
+  }
+  for (const layers of found.values()) layers.sort((a, b) => a.stack!.position - b.stack!.position)
+  return found
+})
+
+/** The open pull requests below one in its stack, bottom first: they merge with it, so it waits on them. */
+export function layersUnder(item: ListItem): Item[] {
+  const place = item.stack
+  if (!place) return []
+  const layers = stacks.value.get(`${item.repoId} ${place.number}`) ?? []
+  return layers.filter((layer) => layer.stack!.position < place.position)
+}
+
 export const people = computed(() => {
   const avatars = new Map<string, string>()
   const colors = new Map<string, string>()

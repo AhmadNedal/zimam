@@ -1,0 +1,206 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+
+import type { ChangedFileSummary } from '@/lib/pull'
+import type { Layer, Stack } from '@/lib/stack'
+
+// The open pull request, what the reader ticked in each pull request, and GitHub's answers, as the test sets them.
+const fake = vi.hoisted(() => ({
+  files: new Map<string, ChangedFileSummary[] | Error>(),
+  fileReads: [] as string[],
+  attributes: new Map<string, string>(),
+  versions: new Map<string, string>(),
+  versionReads: [] as string[][],
+  opened: [] as { number: number; part: string }[],
+}))
+const store = vi.hoisted(() => ({}) as Record<string, any>)
+
+vi.mock('@/lib/pull', () => ({
+  readFileSummaries: async (_gh: unknown, id: string) => {
+    fake.fileReads.push(id)
+    const files = fake.files.get(id)
+    if (files instanceof Error) throw files
+    return files ?? []
+  },
+}))
+vi.mock('@/lib/changes', async (original) => ({
+  ...(await original<typeof import('@/lib/changes')>()),
+  readTexts: async (_gh: unknown, _repo: string, at: string[]) =>
+    at.map((each) => {
+      const text = fake.attributes.get(each)
+      return { content: text === undefined ? { missing: true } : { text }, version: undefined }
+    }),
+  readVersions: async (_gh: unknown, _repo: string, at: string[]) => {
+    fake.versionReads.push(at)
+    return new Map(at.flatMap((each) => (fake.versions.has(each) ? [[each, fake.versions.get(each)!]] : [])))
+  },
+}))
+vi.mock('@/stores/data', async () => {
+  const { shallowRef } = await import('vue')
+  store.client = shallowRef({})
+  return { client: store.client }
+})
+vi.mock('@/stores/pull', async () => {
+  const { reactive, shallowRef } = await import('vue')
+  store.pull = shallowRef(null)
+  store.viewedWholly = shallowRef(null)
+  store.generatedByText = shallowRef(null)
+  store.seen = reactive<Record<string, Record<string, string[]>>>({})
+  return {
+    pull: store.pull,
+    viewedWholly: store.viewedWholly,
+    generatedByText: store.generatedByText,
+    ticksIn: (key: string, path: string) => ({ ticked: store.seen[key]?.[path] ?? [], unticked: [] }),
+  }
+})
+vi.mock('@/stores/settings', () => ({ settings: { generated: [] } }))
+vi.mock('@/stores/view', async () => {
+  const { ref } = await import('vue')
+  const pullPart = ref('stack')
+  return {
+    pullPart,
+    showPull: (opened: { number: number }, part: string) => fake.opened.push({ number: opened.number, part }),
+  }
+})
+
+const { progress, readLayers, stepLayer } = await import('@/stores/stack')
+
+const REPO = 'acme/web'
+
+function layer(position: number, extra: Partial<Layer> = {}): Layer {
+  return {
+    ref: { repo: REPO, number: 10 + position },
+    id: `P${position}`,
+    position,
+    title: '',
+    url: '',
+    state: 'open',
+    review: 'optional',
+    checks: 'success',
+    merge: 'clean',
+    additions: 1,
+    deletions: 0,
+    base: `layer-${position - 1}`,
+    head: `layer-${position}`,
+    baseOid: `base${position}`,
+    headOid: `head${position}`,
+    ...extra,
+  }
+}
+
+const file = (path: string, viewedOnGitHub: ChangedFileSummary['viewedOnGitHub'] = 'UNVIEWED') => ({
+  path,
+  viewedOnGitHub,
+})
+
+/** Opens the pull request of the layer at `position` in a stack of these layers, and puts the stack on screen. */
+async function openAt(position: number, layers: Layer[]) {
+  const stack: Stack = { number: 9, base: 'main', layers }
+  store.pull.value = { ref: layers[position - 1].ref, stack }
+  readLayers()
+  await vi.waitFor(() => expect([...progress.value.values()].some((each) => each === undefined)).toBe(false))
+}
+
+const progressOf = (position: number) => progress.value.get(position)
+
+// Each test reads as another token would, which finds nothing read before.
+beforeEach(async () => {
+  store.client.value = {}
+  await nextTick()
+  fake.files.clear()
+  fake.fileReads = []
+  fake.attributes.clear()
+  fake.versions.clear()
+  fake.versionReads = []
+  fake.opened = []
+  for (const key of Object.keys(store.seen)) delete store.seen[key]
+  store.viewedWholly.value = { n: 0, of: 0 }
+  store.generatedByText.value = null
+})
+
+describe("a stack's progress", () => {
+  it("counts another layer by GitHub's ticks, leaving out what its .gitattributes and GitHub call generated", async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED'), file('b.rb'), file('docs/api.md', 'VIEWED'), file('Gemfile.lock')])
+    fake.attributes.set('head1:.gitattributes', 'docs/** linguist-generated')
+    store.viewedWholly.value = { n: 3, of: 7 }
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 1, of: 2 })
+    // The open layer counts as its files part does.
+    expect(progressOf(2)).toEqual({ n: 3, of: 7 })
+  })
+
+  it("counts what the reader ticked in Zimam by the files' versions, read only for those files", async () => {
+    fake.files.set('P1', [file('kept.rb'), file('pushed.rb'), file('untouched.rb')])
+    store.seen['acme/web#11'] = { 'kept.rb': ['^>k1'], 'pushed.rb': ['^>p1'] }
+    fake.versions.set('head1:kept.rb', 'k1')
+    fake.versions.set('base1:kept.rb', 'k0')
+    fake.versions.set('head1:pushed.rb', 'p2')
+    fake.versions.set('base1:pushed.rb', 'p0')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 1, of: 3 })
+    expect(fake.versionReads.flat().toSorted()).toEqual([
+      'base1:kept.rb',
+      'base1:pushed.rb',
+      'head1:kept.rb',
+      'head1:pushed.rb',
+    ])
+  })
+
+  it('counts commit by commit ticks from the version at the base', async () => {
+    fake.files.set('P1', [file('a.rb')])
+    store.seen['acme/web#11'] = { 'a.rb': ['a0>a1', 'a1>a2'] }
+    fake.versions.set('base1:a.rb', 'a0')
+    fake.versions.set('head1:a.rb', 'a2')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 1, of: 1 })
+  })
+
+  it("reads a file whose versions GitHub couldn't give by what's left: GitHub's tick, or ticks on the whole", async () => {
+    const lost = ['lost.rb', 'lostViewed.rb', 'whole.rb', 'commits.rb']
+    fake.files.set('P1', [file(lost[0]), file(lost[1], 'VIEWED'), file(lost[2]), file(lost[3])])
+    store.seen['acme/web#11'] = Object.fromEntries(
+      lost.map((path) => [path, path === 'commits.rb' ? ['c0>c1'] : ['^>v1']]),
+    )
+    fake.versions.set('head1:whole.rb', 'v1')
+    fake.versions.set('head1:commits.rb', 'c1')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 2, of: 4 })
+  })
+
+  it('leaves out files only their texts mark as generated, once the reader opened their layer', async () => {
+    fake.files.set('P1', [file('a.rb'), file('schema.rb')])
+    store.generatedByText.value = { head: 'head1', paths: new Set(['schema.rb']) }
+    await nextTick()
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+  })
+
+  it("has none for a merged or closed layer, nor for one GitHub didn't list", async () => {
+    fake.files.set('P2', new Error('network'))
+    await openAt(3, [layer(1, { state: 'merged' }), layer(2), layer(3), layer(4, { state: 'closed' })])
+    expect([progressOf(1), progressOf(2), progressOf(4)]).toEqual([null, null, null])
+    expect(fake.fileReads).toEqual(['P2'])
+  })
+
+  it('reads a layer once for its head, and again after a push to it', async () => {
+    fake.files.set('P1', [file('a.rb')])
+    await openAt(2, [layer(1), layer(2)])
+    await openAt(2, [layer(1), layer(2)])
+    expect(fake.fileReads).toEqual(['P1'])
+    await openAt(2, [layer(1, { headOid: 'pushed' }), layer(2)])
+    expect(fake.fileReads).toEqual(['P1', 'P1'])
+  })
+})
+
+describe('moving through a stack', () => {
+  it('opens the layer below or above on the part open, and does nothing past either end', () => {
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, base: 'main', layers: [layer(1), layer(2), layer(3)] } }
+    expect([stepLayer(-1), stepLayer(1)]).toEqual([true, true])
+    expect(fake.opened).toEqual([
+      { number: 11, part: 'stack' },
+      { number: 13, part: 'stack' },
+    ])
+    store.pull.value = { ref: layer(1).ref, stack: { number: 9, base: 'main', layers: [layer(1)] } }
+    expect([stepLayer(-1), stepLayer(1)]).toEqual([false, false])
+  })
+})

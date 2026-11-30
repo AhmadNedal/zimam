@@ -25,7 +25,7 @@ import {
   repoItems,
   REVIEW_REQUESTED,
   SEARCH,
-  STATUS_FIELDS,
+  sameStatus,
   toItem,
   toStatus,
 } from './queries'
@@ -950,8 +950,6 @@ const keepMerge = (next: Item, old: Item | undefined): Item =>
   next.state === 'open' && next.merge === null && old?.merge ? { ...next, merge: old.merge } : next
 
 const waitKey = (repo: Repo, kind: ListKind) => `${repo.id} ${kind}`
-
-const sameStatus = (a: Item, b: Item) => STATUS_FIELDS.every((field) => a[field] === b[field])
 
 type Searched = { search: Page<RawItem | Record<string, never>> & { issueCount: number } }
 

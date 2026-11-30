@@ -36,6 +36,7 @@ export const SHORTCUTS = {
   back: { group: 'pull', keys: ['u'] },
   pulls: { group: 'pull', keys: ['J', 'K'] },
   commits: { group: 'pull', keys: ['[', ']'] },
+  layers: { group: 'pull', keys: ['{', '}'] },
   allChanges: { group: 'pull', keys: ['a'] },
   folders: { group: 'pull', keys: ['z', 'Z'] },
   changes: { group: 'diff', keys: ['j', 'k'] },

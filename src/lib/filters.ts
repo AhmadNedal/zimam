@@ -20,7 +20,7 @@ import { normalize } from './text'
 
 export const REPO_STATUSES = ['active', 'archived'] as const
 const RANGES = ['day', 'week', 'month', 'quarter', 'stale'] as const
-export const SORTS = ['updated', 'ready', 'created', 'oldest', 'comments', 'quiet'] as const
+export const SORTS = ['updated', 'ready', 'created', 'oldest', 'comments', 'quiet', 'stack'] as const
 
 export type RepoStatus = (typeof REPO_STATUSES)[number]
 type Range = (typeof RANGES)[number]
@@ -30,6 +30,9 @@ export const statusOf = (repo: Pick<Repo, 'isArchived'> | undefined): RepoStatus
   repo?.isArchived ? 'archived' : 'active'
 
 export const NONE = '-'
+
+/** A stack as the list's filter names it: its repository's full name, and its number. */
+export const stackValue = (repo: string, number: number) => `${repo}#${number}`
 
 export interface Filters {
   kind: ListedKind[]
@@ -45,6 +48,8 @@ export interface Filters {
   checks: Checks[]
   merge: Merge[]
   updated: Range[]
+  /** Stacks of pull requests, as stackValue() names them: the list has no menu of them, but a row's stack picks one. */
+  stack: string[]
   q: string
   sort: Sort
 }
@@ -89,6 +94,7 @@ export function defaultFilters(): Filters {
     checks: [],
     merge: [],
     updated: [],
+    stack: [],
     q: '',
     sort: 'updated',
   }
@@ -298,6 +304,7 @@ function facetValues(item: ListItem, facts: Facts, pass: Pass): Values {
     checks: values.checks,
     merge: values.merge,
     updated: rangesOf(pass.ctx.now - facts.updated),
+    stack: item.stack ? one(stackValue(repo.repo[0], item.stack.number)) : NOTHING,
   }
   return facts.all
 }
@@ -335,6 +342,7 @@ const KEYS: Record<string, Facet> = {
   review: 'review',
   checks: 'checks',
   involves: 'me',
+  stack: 'stack',
 }
 
 const IS: Record<string, [Facet, string]> = {
@@ -399,8 +407,9 @@ function matchesText(item: ListItem, facts: Facts, terms: string[], ctx: Context
   return true
 }
 
-// Values are compared without case. A repository matches by its full name or its name alone, and `@me` is whoever
-// the token belongs to, so `involves:@me` is anything that involves them.
+// Values are compared without case. A repository matches by its full name or its name alone, a stack by those with
+// its number or by its number alone, and `@me` is whoever the token belongs to, so `involves:@me` is anything that
+// involves them.
 function holds(values: Values, facet: Facet, wanted: string, ctx: Context): boolean {
   if (facet === 'me' && wanted === '@me') return values.me.length > 0
   const target = (
@@ -409,7 +418,9 @@ function holds(values: Values, facet: Facet, wanted: string, ctx: Context): bool
   if (!target) return false
   return values[facet].some((held) => {
     const lower = held.toLowerCase()
-    return lower === target || (facet === 'repo' && lower.slice(lower.indexOf('/') + 1) === target)
+    if (lower === target) return true
+    if (facet === 'stack' && lower.slice(lower.lastIndexOf('#') + 1) === target.replace(/^#/, '')) return true
+    return (facet === 'repo' || facet === 'stack') && lower.slice(lower.indexOf('/') + 1) === target
   })
 }
 
@@ -531,7 +542,7 @@ interface Sorted {
 
 const latest = (a: Sorted, b: Sorted) => b.facts.updated - a.facts.updated
 
-const SORTERS: Record<Sort, (a: Sorted, b: Sorted) => number> = {
+const SORTERS: Record<Exclude<Sort, 'stack'>, (a: Sorted, b: Sorted) => number> = {
   updated: latest,
   ready: (a, b) => readiness(a.item) - readiness(b.item) || latest(a, b),
   created: (a, b) => b.facts.created - a.facts.created,
@@ -541,8 +552,28 @@ const SORTERS: Record<Sort, (a: Sorted, b: Sorted) => number> = {
 }
 
 function sortItems(items: ListItem[], sort: Sort): ListItem[] {
-  return items
-    .map((item) => ({ item, facts: factsOf(item) }))
-    .toSorted(SORTERS[sort])
-    .map((each) => each.item)
+  const sorted = items.map((item) => ({ item, facts: factsOf(item) }))
+  return (sort === 'stack' ? byStack(sorted) : sorted.toSorted(SORTERS[sort])).map((each) => each.item)
+}
+
+/**
+ * The latest updated first, as `updated` sorts them, but a stack's pull requests together, bottom first, where its
+ * latest updated one would be.
+ */
+function byStack(sorted: Sorted[]): Sorted[] {
+  const groupOf = ({ item }: Sorted) => (item.stack ? `${item.repoId} ${item.stack.number}` : item.id)
+  const latestIn = new Map<string, number>()
+  for (const each of sorted) {
+    const group = groupOf(each)
+    latestIn.set(group, Math.max(latestIn.get(group) ?? -Infinity, each.facts.updated))
+  }
+  return sorted
+    .map((each) => ({ each, group: groupOf(each) }))
+    .toSorted(
+      (a, b) =>
+        latestIn.get(b.group)! - latestIn.get(a.group)! ||
+        (a.group < b.group ? -1 : a.group > b.group ? 1 : 0) ||
+        (a.each.item.stack?.position ?? 0) - (b.each.item.stack?.position ?? 0),
+    )
+    .map(({ each }) => each)
 }

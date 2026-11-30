@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { repoItems, SEARCH, stateOf, toItem, toStatus, type RawItem } from '@/lib/queries'
+import { NODES, PR_STATUS, repoItems, sameStatus, SEARCH, stateOf, toItem, toStatus, type RawItem } from '@/lib/queries'
 
 const rawPr = (overrides: Partial<RawItem>): RawItem => ({
   kind: 'PullRequest',
@@ -45,6 +45,29 @@ describe('reading a pull request', () => {
   it('shows checks and conflicts only while it is open', () => {
     expect(toItem(rawPr({}))).toMatchObject({ checks: 'failure', merge: 'conflicts' })
     expect(toItem(rawPr({ state: 'MERGED' }))).toMatchObject({ checks: null, merge: null, review: 'optional' })
+  })
+})
+
+const placed = (position: number, size: number) => ({ position, stack: { number: 465, size } })
+
+describe("a pull request's place in a stack", () => {
+  it('reads where it sits, open or merged, and nothing outside a stack', () => {
+    expect(toItem(rawPr({ stackEntry: placed(2, 4) })).stack).toEqual({ number: 465, position: 2, size: 4 })
+    expect(toItem(rawPr({ state: 'MERGED', stackEntry: placed(1, 4) })).stack).toMatchObject({ position: 1 })
+    expect(toItem(rawPr({ stackEntry: null })).stack).toBeUndefined()
+    expect(toItem(rawPr({})).stack).toBeUndefined()
+  })
+
+  it('is asked for wherever a pull request is read, and with its status', () => {
+    for (const query of [SEARCH, NODES, PR_STATUS, repoItems('pullRequests', true).query])
+      expect(query).toContain('stackEntry { position stack { number size } }')
+  })
+
+  it('comes with the status, and a stack grown on top changes it', () => {
+    const before = toStatus({ stackEntry: placed(2, 3) }, true)
+    expect(sameStatus(before, toStatus({ stackEntry: placed(2, 3) }, true))).toBe(true)
+    expect(sameStatus(before, toStatus({ stackEntry: placed(2, 4) }, true))).toBe(false)
+    expect(sameStatus(before, toStatus({}, true))).toBe(false)
   })
 })
 

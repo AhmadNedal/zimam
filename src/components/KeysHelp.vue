@@ -5,15 +5,21 @@ import UModal from '@nuxt/ui/components/Modal.vue'
 import { useI18n } from 'vue-i18n'
 
 import { keycaps, SHORTCUT_GROUPS, SHORTCUTS } from '@/components/keys'
+import { pageParts } from '@/stores/pull'
 import { ui } from '@/stores/ui'
-import { openCompare, pageParts } from '@/stores/view'
+import { openCompare } from '@/stores/view'
 
 const { t } = useI18n()
 // The parts' keys run to the open page's last part, and name its parts: two branches compared have no conversation.
 const keysOf = (id: keyof typeof SHORTCUTS): readonly string[] =>
   id === 'parts' ? ['1', String(pageParts.value.length)] : SHORTCUTS[id].keys
-const doesOf = (id: keyof typeof SHORTCUTS) =>
-  t(`keys.does.${id === 'parts' && openCompare.value ? 'compareParts' : id}`)
+const PARTS_DOES = { compare: 'compareParts', stack: 'stackParts', pull: 'parts' } as const
+const doesOf = (id: keyof typeof SHORTCUTS) => {
+  if (id !== 'parts') return t(`keys.does.${id}`)
+  return t(
+    `keys.does.${PARTS_DOES[openCompare.value ? 'compare' : pageParts.value.includes('stack') ? 'stack' : 'pull']}`,
+  )
+}
 </script>
 
 <template>

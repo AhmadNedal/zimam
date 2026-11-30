@@ -11,6 +11,7 @@ import { useI18n } from 'vue-i18n'
 import ChoiceGroup from '@/components/ChoiceGroup.vue'
 import FacetMenu, { type Option } from '@/components/FacetMenu.vue'
 import { useKeys } from '@/components/keys'
+import { pressed } from '@/components/pressed'
 import { CHOICES, NONE, singlePick, SORTS, toggleValue, type Facet } from '@/lib/filters'
 import { formatNumber } from '@/locale'
 import { displayRepo, historyPercent, owners, people, status } from '@/stores/data'
@@ -71,6 +72,14 @@ const menus = computed(() => {
   return all.filter(([facet]) => facet !== 'owner' || owners.value.size > 1 || filters.owner.length > 0)
 })
 
+// A stack has no menu: a row's stack picks it, and its button here unpicks it.
+const stacks = computed(() =>
+  filters.stack.map((value) => {
+    const at = value.lastIndexOf('#')
+    return { value, label: `${displayRepo(value.slice(0, at))}#${value.slice(at + 1)}` }
+  }),
+)
+
 const TOGGLES = ['kind', 'state', 'status'] as const
 const toggle = (facet: Facet, value: string) => toggleValue(filters, facet, value)
 
@@ -100,6 +109,7 @@ const SYNTAX = [
   ['assignee', 'assignee:name'],
   ['label', 'label:bug,docs'],
   ['repo', 'repo:name'],
+  ['stack', 'stack:12'],
   ['is', 'is:draft'],
   ['no', 'no:assignee'],
   ['me', 'author:@me'],
@@ -243,6 +253,21 @@ const historyShown = computed(() => {
         :single="singlePick(facet)"
         @toggle="(value) => toggle(facet, value)"
       />
+
+      <UButton
+        v-for="stack in stacks"
+        :key="stack.value"
+        v-bind="pressed(true)"
+        trailing-icon="i-octicon-x-16"
+        class="enter"
+        :aria-label="t('filters.stack.unpick', { name: stack.label })"
+        :ui="{ trailingIcon: 'opacity-70' }"
+        @click="toggle('stack', stack.value)"
+      >
+        <span>{{ t('filters.stack.title') }}</span>
+        <span class="opacity-50">·</span>
+        <bdi dir="ltr" class="font-mono text-xs">{{ stack.label }}</bdi>
+      </UButton>
 
       <UButton
         v-if="!isDefault"

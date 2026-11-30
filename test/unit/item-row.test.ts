@@ -1,0 +1,84 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import ItemRow from '@/components/ItemRow.vue'
+import { i18n } from '@/locale'
+import { items, repos } from '@/stores/data'
+import { filters, resetFilters } from '@/stores/view'
+import type { Item, ItemState, Repo } from '@/types'
+
+// Nuxt UI's components need its Vite plugin. Plain stand-ins do here.
+const { stand } = vi.hoisted(() => ({
+  stand: (tag: string) => async () => {
+    const vue = await import('vue')
+    return {
+      default: vue.defineComponent({
+        setup:
+          (_, { slots }) =>
+          () =>
+            vue.h(tag, slots.default?.()),
+      }),
+    }
+  },
+}))
+vi.mock('@nuxt/ui/components/Avatar.vue', stand('span'))
+vi.mock('@nuxt/ui/components/Icon.vue', stand('span'))
+vi.mock('@nuxt/ui/components/Popover.vue', stand('span'))
+vi.mock('@nuxt/ui/components/Skeleton.vue', stand('div'))
+vi.mock('@nuxt/ui/components/Tooltip.vue', stand('span'))
+
+function layer(position: number, state: ItemState = 'open'): Item {
+  return {
+    id: `P${position}`,
+    kind: 'pr',
+    repoId: 'R1',
+    number: 10 + position,
+    title: `Layer ${position}`,
+    url: '',
+    state,
+    notPlanned: false,
+    author: null,
+    assignees: [],
+    labels: [],
+    comments: 0,
+    createdAt: '2026-11-20T10:00:00Z',
+    updatedAt: '2026-11-20T10:00:00Z',
+    review: 'optional',
+    checks: null,
+    merge: null,
+    diff: null,
+    stack: { number: 9, position, size: 4 },
+  }
+}
+
+const row = (item: Item) => mount(ItemRow, { props: { item, repoName: 'web' }, global: { plugins: [i18n] } })
+// The row's words, without the marks that keep each number whole in a sentence.
+const words = (item: Item) =>
+  row(item)
+    .text()
+    .replace(/[\u2066-\u2069]/g, '')
+
+afterEach(resetFilters)
+
+describe("a pull request's row in a stack", () => {
+  repos.value = new Map([['R1', { id: 'R1', fullName: 'acme/web', owner: 'acme' } as Repo]])
+  const stack = [layer(1, 'merged'), layer(2), layer(3), layer(4)]
+  items.value = new Map(stack.map((item) => [item.id, item]))
+
+  it('says where it sits and waits on the open pull requests below it, not on those merged', () => {
+    expect(words(stack[3])).toContain('4 of 4')
+    expect(words(stack[3])).toContain('waits on #12, #13')
+    expect(words(stack[1])).not.toContain('waits on')
+    // A merged one waits on nothing.
+    expect(words(stack[0])).not.toContain('waits on')
+  })
+
+  it('narrows the list to its stack, bottom first, when its place is clicked', async () => {
+    filters.q = 'something'
+    const place = row(stack[2])
+      .findAll('button')
+      .find((button) => button.text().includes('3 of 4'))!
+    await place.trigger('click')
+    expect(filters).toMatchObject({ stack: ['acme/web#9'], sort: 'stack', q: '' })
+  })
+})

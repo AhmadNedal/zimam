@@ -92,6 +92,8 @@ function fakeGitHub() {
     searched: [] as string[],
     queries: [] as string[],
     checks: {} as Record<string, string>,
+    // Pull requests' places in stacks, by id.
+    stacks: {} as Record<string, { position: number; stack: { number: number; size: number } }>,
     mergeable: {} as Record<string, RawItem['mergeable']>,
     requested: [] as string[],
     // What GitHub says of each item asked for again that it doesn't return.
@@ -119,7 +121,11 @@ function fakeGitHub() {
   }
 
   const rollup = (id: string) => ({ commit: { statusCheckRollup: { state: state.checks[id] ?? 'SUCCESS' } } })
-  const status = (id: string) => ({ mergeable: state.mergeable[id] ?? 'MERGEABLE', commits: { nodes: [rollup(id)] } })
+  const status = (id: string) => ({
+    mergeable: state.mergeable[id] ?? 'MERGEABLE',
+    commits: { nodes: [rollup(id)] },
+    stackEntry: state.stacks[id] ?? null,
+  })
 
   const gh: GitHub = {
     ...answering(async (text, variables) => (await answer(text, variables ?? {})).data as never),
@@ -1010,6 +1016,19 @@ describe('Syncer', () => {
     vi.spyOn(Date, 'now').mockImplementation(() => later)
     await syncer.sync(true)
     expect(state.calls.filter((call) => call === 'checks')).toHaveLength(1)
+  })
+
+  it("keeps a pull request's place in its stack with its checks: a layer put on top changes no update time", async () => {
+    const { store, state, syncer } = await setup()
+    state.stacks.P2 = { position: 1, stack: { number: 9, size: 1 } }
+    await syncer.sync()
+    expect(store.items.get('P2')?.stack).toEqual({ number: 9, position: 1, size: 1 })
+    state.stacks.P2 = { position: 1, stack: { number: 9, size: 2 } }
+    const later = Date.now() + 1000
+    vi.spyOn(Date, 'now').mockImplementation(() => later)
+    await syncer.sync(true)
+    expect(store.items.get('P2')?.stack?.size).toBe(2)
+    expect(store.items.get('P2')?.updatedAt).toBe(state.prs[0].updatedAt)
   })
 
   it("reads checks again as often as they are likely to change, since that doesn't change the update time", async () => {

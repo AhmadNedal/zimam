@@ -7,9 +7,10 @@ import { CHECK_LOOKS } from '@/components/looks'
 import { columnOpen } from '@/components/pull/column'
 import { isPost } from '@/lib/pull'
 import type { PullPart } from '@/lib/refs'
-import { freshCounts, pull, runs, shownEntries, shownFiles, subject, viewed } from '@/stores/pull'
+import { freshCounts, pageParts, pull, runs, shownEntries, shownFiles, subject, viewed } from '@/stores/pull'
+import { openStack, progress } from '@/stores/stack'
 import { large } from '@/stores/ui'
-import { pageParts, pullPart } from '@/stores/view'
+import { pullPart } from '@/stores/view'
 
 /** The sheet, on a narrow screen, where the column would be. */
 export const sheetOpen = ref(false)
@@ -22,6 +23,9 @@ export function showPart(part: PullPart) {
   else sheetOpen.value = true
 }
 
+/** The part on screen: the open one, while its column, or on a phone its sheet, is open. */
+export const shownPart = computed(() => ((large.value ? columnOpen.value : sheetOpen.value) ? pullPart.value : null))
+
 /** Picks a part from the strip or the bar. On a wide screen, picking the open one again folds the column. */
 export function pickPart(part: PullPart) {
   if (large.value && columnOpen.value && pullPart.value === part) columnOpen.value = false
@@ -33,12 +37,13 @@ const ICONS: Record<PullPart, string> = {
   conversation: 'i-octicon-comment-discussion-16',
   commits: 'i-octicon-git-commit-16',
   checks: 'i-octicon-checklist-16',
+  stack: 'i-octicon-stack-16',
 }
 
 /**
  * The parts, in their order, with what's known of each. `count`: how many there are, or null while unknown. `fresh`:
  * how many are new since the last visit. `alert`: a look that asks for a look, as failing checks do. `viewed`: how
- * many files are viewed, once there are some.
+ * many files are viewed, once there are some: the stack's, in all its layers still to merge.
  */
 interface Facts {
   count: number | null
@@ -46,6 +51,18 @@ interface Facts {
   alert: { icon: string; color: string } | null
   viewed: { n: number; of: number } | null
 }
+
+/** How many files of the stack's layers still to merge are viewed, once that's known of each of them. */
+const stackViewed = computed(() => {
+  let n = 0
+  let of = 0
+  for (const found of progress.value.values()) {
+    if (found === undefined) return null
+    n += found?.n ?? 0
+    of += found?.of ?? 0
+  }
+  return of ? { n, of } : null
+})
 export const parts = computed(() => {
   const current = subject.value
   const fresh = freshCounts.value
@@ -65,6 +82,7 @@ export const parts = computed(() => {
       fresh: 0,
       alert: checks && checks !== 'success' ? CHECK_LOOKS[checks] : null,
     },
+    stack: { ...none, count: openStack.value?.layers.length ?? null, fresh: 0, viewed: stackViewed.value },
   }
   return pageParts.value.map((part) => ({ part, icon: ICONS[part], ...facts[part] }))
 })

@@ -46,6 +46,7 @@ describe('pull request pages', () => {
   it('read GitHub’s addresses: the part, and the commits the diff shows', () => {
     expect(parsePullPath('/nuxt/nuxt/pull/36177')).toEqual({ ref, part: 'conversation', run: null })
     expect(parsePullPath('/nuxt/nuxt/pull/36177/checks/')).toEqual({ ref, part: 'checks', run: null })
+    expect(parsePullPath('/nuxt/nuxt/pull/36177/stack')).toEqual({ ref, part: 'stack', run: null })
     expect(parsePullPath(`/nuxt/nuxt/pull/36177/commits/${sha}`)?.run).toEqual({ before: null, last: sha })
     expect(parsePullPath('/nuxt/nuxt/pull/36177/files/41e4c13..174dbb0')?.run).toEqual({
       before: '41e4c13',
@@ -63,6 +64,7 @@ describe('pull request pages', () => {
     for (const path of [
       '/nuxt/nuxt/pull/36177',
       '/nuxt/nuxt/pull/36177/files',
+      '/nuxt/nuxt/pull/36177/stack',
       `/nuxt/nuxt/pull/36177/commits/${sha}`,
       '/nuxt/nuxt/pull/36177/files/41e4c13..174dbb0',
     ])

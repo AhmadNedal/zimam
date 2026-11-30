@@ -49,5 +49,8 @@ describe('the shortcuts sheet', () => {
     // Two branches compared have no conversation.
     showCompare({ repo: 'acme/web', base: 'main', head: 'feat' })
     expect(partsRow()).toEqual({ text: 'Files, commits, checks; again to fold', keys: ['1', '3'] })
+    // A pull request in a stack has its stack too, as its address says before its page is read.
+    showPull({ repo: 'acme/web', number: 2 }, 'stack')
+    expect(partsRow()).toEqual({ text: 'Files, conversation, commits, checks, stack; again to fold', keys: ['1', '5'] })
   })
 })

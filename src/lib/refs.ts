@@ -24,8 +24,11 @@ export const sameRef = (a: IssueRef | null, b: IssueRef | null) =>
 
 // --- A pull request's page: GitHub's address, on Zimam's host ---
 
-/** The parts of a pull request beside its diff. An address names one, as GitHub's names its tab; the conversation none. */
-export const PULL_PARTS = ['files', 'conversation', 'commits', 'checks'] as const
+/**
+ * The parts of a pull request beside its diff. An address names one, as GitHub's names its tab; the conversation none.
+ * Only a pull request in a stack has the stack.
+ */
+export const PULL_PARTS = ['files', 'conversation', 'commits', 'checks', 'stack'] as const
 export type PullPart = (typeof PULL_PARTS)[number]
 
 /** The commits a diff shows: the last, and the commit before the first, which is the last's parent for one alone. */

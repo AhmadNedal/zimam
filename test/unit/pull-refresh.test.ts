@@ -6,9 +6,18 @@ import type { Changes, Heads } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
 import { client, items, repos, status } from '@/stores/data'
-import { filesState, pull, refreshPull, runs, shownFiles } from '@/stores/pull'
+import {
+  filesState,
+  generatedByText,
+  pageParts,
+  pull,
+  refreshPull,
+  runs,
+  shownFiles,
+  viewedWholly,
+} from '@/stores/pull'
 import { settings } from '@/stores/settings'
-import { openPull, pullScope } from '@/stores/view'
+import { openPull, pullPart, pullScope } from '@/stores/view'
 import type { Item, Repo } from '@/types'
 
 // GitHub as the pull request page reads it: the pull request, what it changed, and its files' texts.
@@ -112,6 +121,7 @@ function pullAt(head: string, extra: Partial<Pull> = {}): Pull {
     entries: [],
     threads: [],
     cut: false,
+    stack: null,
     ...extra,
   }
 }
@@ -751,5 +761,43 @@ describe('reading the open pull request again', () => {
     await flushPromises()
     expect(github.pullReads).toBe(4)
     expect(pull.value?.checks).toBe('pending')
+  })
+})
+
+describe('a pull request in a stack', () => {
+  const stack = { number: 9, base: 'main', layers: [] }
+
+  it("has the stack part only in a stack, and while its page is read, when the list's copy or the address says", async () => {
+    const again = async (read: Pull) => {
+      openPull.value = null
+      await flushPromises()
+      await opened(read)
+    }
+    await opened(pullAt('h1'))
+    expect(pageParts.value).not.toContain('stack')
+    await again(pullAt('h1', { stack }))
+    expect(pageParts.value).toContain('stack')
+
+    const slow = held()
+    github.pullHold = slow.promise
+    await again(pullAt('h1', { stack }))
+    expect(pull.value).toBeNull()
+    expect(pageParts.value).not.toContain('stack')
+    pullPart.value = 'stack'
+    expect(pageParts.value).toContain('stack')
+    pullPart.value = 'files'
+    listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 1, size: 2 } })
+    expect(pageParts.value).toContain('stack')
+    slow.open()
+    await flushPromises()
+    expect(pageParts.value).toContain('stack')
+  })
+
+  it('counts all its changes as its stack does, without generated files, and tells those only their texts mark', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: ['gen.ts', 'one.ts', 'two.ts'].map(file), capped: false })
+    github.texts.set('h1:gen.ts', '// @generated\n')
+    await opened(pullAt('h1', { stack, files: [{ path: 'two.ts', viewedOnGitHub: 'VIEWED' }] }))
+    expect(viewedWholly.value).toEqual({ n: 1, of: 2 })
+    expect(generatedByText.value).toEqual({ head: 'h1', paths: new Set(['gen.ts']) })
   })
 })

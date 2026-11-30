@@ -20,6 +20,7 @@ import { fileFilter, parts, pickPart, sheetOpen, showPart } from '@/components/p
 import { foldAll } from '@/components/pull/tree'
 import { formatNumber, sides } from '@/locale'
 import { showAllChanges, stepCommits } from '@/stores/pull'
+import { stepLayer } from '@/stores/stack'
 import { large } from '@/stores/ui'
 import { pullPart } from '@/stores/view'
 
@@ -31,6 +32,7 @@ useKeys({
     pickPart(part.part)
   },
   commits: [() => stepCommits(-1), () => stepCommits(1)],
+  layers: [() => stepLayer(-1), () => stepLayer(1)],
   allChanges: showAllChanges,
   folders: [() => foldFolders(true), () => foldFolders(false)],
   search: async () => {
@@ -139,7 +141,7 @@ watchPostEffect(() => {
         </span>
         <span>
           {{ t(`pull.tabs.${each.part}`) }}
-          <span v-if="each.viewed" class="font-mono tabular-nums"
+          <span v-if="each.part === 'files' && each.viewed" class="font-mono tabular-nums"
             >{{ formatNumber(each.viewed.n) }}/{{ formatNumber(each.viewed.of) }}</span
           >
           <span v-else-if="each.part === 'files' && each.count" class="font-mono tabular-nums">{{

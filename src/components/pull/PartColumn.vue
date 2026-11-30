@@ -11,6 +11,7 @@ import FileTree from '@/components/pull/FileTree.vue'
 import FoldMenu from '@/components/pull/FoldMenu.vue'
 import { parts } from '@/components/pull/parts'
 import PullConversation from '@/components/pull/PullConversation.vue'
+import StackList from '@/components/pull/StackList.vue'
 import type { PullPart } from '@/lib/refs'
 import { formatNumber } from '@/locale'
 import { pullPart } from '@/stores/view'
@@ -25,6 +26,7 @@ const PANES: Record<PullPart, { pane: Component; scrolls: boolean; menu?: Compon
   conversation: { pane: PullConversation, scrolls: true },
   commits: { pane: CommitList, scrolls: true },
   checks: { pane: ChecksList, scrolls: true },
+  stack: { pane: StackList, scrolls: true },
 }
 const open = computed(() => parts.value.find((each) => each.part === pullPart.value)!)
 </script>

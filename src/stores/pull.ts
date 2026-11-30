@@ -28,12 +28,14 @@ import {
   commitUrl,
   compareKey,
   isPullRef,
+  PULL_PARTS,
   refKey,
   repoCommitUrl,
   sameRef,
   subjectKey,
   type CompareRef,
   type IssueRef,
+  type PullPart,
 } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { BASE, changeKey, onAllChanges, readFile, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
@@ -43,7 +45,7 @@ import { branchOpened } from './branches'
 import { client, itemRef, items, status } from './data'
 import { activeWorkspace, postShown, settings } from './settings'
 import { sharedRecord } from './shared'
-import { openSubjectKey, openSubject, pullScope } from './view'
+import { openCompare, openPull, openSubjectKey, openSubject, pullPart, pullScope } from './view'
 
 // --- What the reader saw: visits, viewed files, and a pull request's own file mode ----------------------------------
 
@@ -533,6 +535,18 @@ const current = <T>(read: (s: Session) => T, otherwise: T) =>
 export const subject = current((s) => (s.subject === 'failed' ? null : s.subject), null)
 export const pull = computed(() => (subject.value && isPull(subject.value) ? subject.value : null))
 export const comparison = computed(() => (subject.value && !isPull(subject.value) ? subject.value : null))
+
+/**
+ * The parts the open page has beside its diff: two branches compared have no conversation, and only a pull request in
+ * a stack has its stack. Until its page is read, the list's copy says whether it's in one, or the address that asks
+ * for its stack.
+ */
+export const pageParts = computed<readonly PullPart[]>(() => {
+  if (openCompare.value) return PULL_PARTS.filter((part) => part !== 'conversation' && part !== 'stack')
+  const ref = openPull.value
+  const stacked = pull.value ? !!pull.value.stack : !!(ref && listCopy(ref)?.stack) || pullPart.value === 'stack'
+  return stacked ? PULL_PARTS : PULL_PARTS.filter((part) => part !== 'stack')
+})
 export const problem = current((s) => s.problem, null)
 /** The branch a comparison can't find, when that's why it can't be read. */
 export const missingBranch = current((s) => s.missing, null)
@@ -956,6 +970,35 @@ const allOf = (found: PullFile[], read: (file: PullFile) => Reading | undefined)
 
 /** Whether files of the diff shown all read viewed, as a folder's. */
 export const allViewed = (found: PullFile[]) => allOf(found, viewedState)
+
+/**
+ * How many of the pull request's files read viewed in all its changes, of how many, leaving generated ones out, as a
+ * stack counts each of its layers: null until they're read.
+ */
+export const viewedWholly = computed(() => {
+  const found = session.value?.changes.get(ALL)
+  if (!found || found === 'failed') return null
+  const counted = allFiles.value.filter((file) => !file.generated)
+  return { n: counted.filter((file) => readingOf(file, null) === 'viewed').length, of: counted.length }
+})
+
+/**
+ * The paths of the pull request's files that only their texts mark as generated, at its head: a stack counts this
+ * layer by them once another layer opens, as it can't read every text.
+ */
+export const generatedByText = computed(() => {
+  const head = subject.value?.headOid
+  const found = session.value?.changes.get(ALL)
+  if (!head || !found || found === 'failed') return null
+  const paths = allFiles.value.filter((file) => file.generated && isGenerated.value(file.path) === null)
+  return { head, paths: new Set(paths.map((file) => file.path)) }
+})
+
+/** A file's own ticks in a pull request the reader saw, by the pull request's key: as a stack counts its other layers. */
+export function ticksIn(key: string, path: string): FileTicks {
+  const seen = seenAll[key]
+  return { ticked: ticksAt(seen?.ticked, path), unticked: ticksAt(seen?.unticked, path) }
+}
 
 /** How many of the files shown are viewed, of how many, once there are some. */
 export const viewed = computed(() => {
