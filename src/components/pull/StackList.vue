@@ -3,12 +3,15 @@
 // reader viewed; then what merging the open layer merges with it, and what keeps them from merging. Zimam only shows
 // the stack: GitHub merges and restacks it.
 import UIcon from '@nuxt/ui/components/Icon.vue'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import LineCounts from '@/components/LineCounts.vue'
 import { CHECK_LOOKS, PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
+import { MERGE_LOOKS } from '@/components/pull/looks'
 import { shownPart } from '@/components/pull/parts'
+import ViewedMark from '@/components/pull/ViewedMark.vue'
 import { blockers, mergedWith, type Blocker, type Layer } from '@/lib/stack'
 import { formatHash, formatList, formatNumber } from '@/locale'
 import { openLayer, openStack, progress, readLayers } from '@/stores/stack'
@@ -25,7 +28,10 @@ watch(
   { immediate: true },
 )
 
-const topFirst = computed(() => openStack.value?.layers.toReversed() ?? [])
+// The layers from the top down, with how much of each the reader viewed.
+const rows = computed(() =>
+  (openStack.value?.layers ?? []).toReversed().map((layer) => ({ layer, viewed: progress.value.get(layer.position) })),
+)
 const number = (layer: Layer) => formatHash(layer.ref.number)
 const numbers = (layers: Layer[]) => formatList(layers.map(number))
 
@@ -71,7 +77,7 @@ const merging = computed(() => {
 
 const BLOCKER_ICONS: Record<Blocker, string> = {
   draft: PULL_LOOKS.draft.icon,
-  conflicts: 'i-octicon-alert-16',
+  conflicts: MERGE_LOOKS.conflicts.icon,
   failing: CHECK_LOOKS.failure.icon,
   changes: REVIEW_LOOKS.changes.icon,
   required: REVIEW_LOOKS.required.icon,
@@ -82,7 +88,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
   <div v-if="openStack" class="text-[13px]">
     <ol class="relative py-1" :aria-label="t('pull.stack.layers', { n: formatHash(openStack.number) })">
       <li
-        v-for="(layer, index) in topFirst"
+        v-for="({ layer, viewed }, index) in rows"
         :key="layer.id"
         class="relative flex gap-3 ps-4 pe-4 transition-colors"
         :class="layer === openLayer ? 'picked' : 'hover:bg-elevated/60'"
@@ -93,9 +99,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
           <span
             class="absolute top-3 grid size-5 place-items-center rounded-full font-mono text-[11px] tabular-nums"
             :class="
-              layer === openLayer
-                ? 'bg-inverted text-inverted'
-                : 'bg-default text-toned ring-1 ring-accented ring-inset'
+              layer === openLayer ? 'bg-primary text-inverted' : 'bg-default text-toned ring-1 ring-accented ring-inset'
             "
             >{{ formatNumber(layer.position) }}</span
           >
@@ -115,10 +119,12 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
               <UIcon :name="PULL_LOOKS[layer.state].icon" class="size-3.5" :class="PULL_LOOKS[layer.state].color" />
               {{ t(`pull.states.${layer.state}`) }}
             </span>
-            <span v-if="layer.checks" class="inline-flex items-center gap-1">
-              <UIcon :name="CHECK_LOOKS[layer.checks].icon" class="size-3.5" :class="CHECK_LOOKS[layer.checks].color" />
-              {{ t(`filters.checks.${layer.checks}`) }}
-            </span>
+            <UTooltip v-if="layer.checks" :text="t(`filters.checks.${layer.checks}`)">
+              <span class="flex">
+                <UIcon :name="CHECK_LOOKS[layer.checks].icon" class="size-4" :class="CHECK_LOOKS[layer.checks].color" />
+                <span class="sr-only">{{ t(`filters.checks.${layer.checks}`) }}</span>
+              </span>
+            </UTooltip>
             <span v-if="reviewOf(layer)" class="inline-flex items-center gap-1">
               <UIcon
                 :name="REVIEW_LOOKS[reviewOf(layer)!].icon"
@@ -130,23 +136,17 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
             <span v-if="layer.merge === 'conflicts'" class="tag text-error">{{ t('pull.stack.conflicts') }}</span>
             <LineCounts :additions="layer.additions" :deletions="layer.deletions" />
           </span>
-          <span v-if="progress.get(layer.position)" class="mt-2 flex items-center gap-2 text-[12px] text-muted">
+          <!-- A layer viewed whole says so, as a commit does. -->
+          <ViewedMark v-if="viewed && viewed.of && viewed.n === viewed.of" class="mt-2 block text-[12px]" />
+          <span v-else-if="viewed" class="mt-2 flex items-center gap-2 text-[12px] text-muted">
             <span class="h-0.5 w-24 shrink-0 overflow-hidden rounded-full bg-accented">
               <span
-                class="block h-full origin-left rounded-full transition-transform duration-300 rtl:origin-right"
-                :class="
-                  progress.get(layer.position)!.n === progress.get(layer.position)!.of ? 'bg-success' : 'bg-primary'
-                "
-                :style="{
-                  transform: `scaleX(${progress.get(layer.position)!.n / Math.max(progress.get(layer.position)!.of, 1)})`,
-                }"
+                class="block h-full origin-left rounded-full bg-primary transition-transform duration-300 rtl:origin-right"
+                :style="{ transform: `scaleX(${viewed.n / Math.max(viewed.of, 1)})` }"
               />
             </span>
             <span class="font-mono tabular-nums">{{
-              t('pull.viewedOf', {
-                n: formatNumber(progress.get(layer.position)!.n),
-                of: formatNumber(progress.get(layer.position)!.of),
-              })
+              t('pull.viewedOf', { n: formatNumber(viewed.n), of: formatNumber(viewed.of) })
             }}</span>
           </span>
         </button>

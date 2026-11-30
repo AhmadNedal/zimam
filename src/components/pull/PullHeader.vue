@@ -57,7 +57,7 @@ function openUnder(event: MouseEvent) {
             ><a
               v-if="under"
               :href="under.url"
-              class="me-1.5 rounded-sm font-mono text-[12px] text-primary focus-ring hover:underline"
+              class="me-1 rounded-sm font-mono text-[12px] text-primary focus-ring hover:underline"
               dir="ltr"
               :aria-label="t('pull.stack.under', { n: formatHash(under.ref.number) })"
               @click="openUnder"

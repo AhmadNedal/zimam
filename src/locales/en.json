@@ -666,7 +666,7 @@
       "checksPass": "Checks pass on {layers}",
       "checksRunning": "Checks still running on {layers}",
       "approved": "Approved: {layers}",
-      "noReview": "No review is required",
+      "noReview": "No review needed",
       "viewedIn": "You've viewed {n} of {of} files in {layers}",
       "onGitHub": "Zimam only shows the stack: merge and restack it on GitHub.",
       "openOnGitHub": "Open {n} on GitHub"
