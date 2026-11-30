@@ -83,8 +83,20 @@ export function ruleFor(path: string) {
   return at < 0 ? `/${plain}` : `${plain}/**`
 }
 
-/** Whether a rule's pattern covers a path, as the reader matches it. */
-export const covers = (pattern: string, path: string) => !!patternTest(pattern)?.test(path)
+/** A rule's pattern as the reader reads it: without the backslashes that keep its signs as they are. */
+export const patternName = (pattern: string) => pattern.replace(/\\(.)/g, '$1')
+
+/** Which paths a rule's pattern covers, as the reader matches them. */
+export function covers(pattern: string): (path: string) => boolean {
+  const test = patternTest(pattern)
+  return (path) => !!test?.test(path)
+}
+
+/**
+ * How narrow a rule's pattern is: by the folders it names, deeper narrower, and a file alone narrower than a folder.
+ * Of the rules that cover a file, the narrowest decides, as counting a folder is about that folder.
+ */
+const narrowness = (pattern: string) => pattern.split('/').length + (pattern.endsWith('**') ? 0 : 1)
 
 const rx = (...parts: string[]) => new RegExp(parts.join('|'))
 
@@ -552,9 +564,10 @@ function byPath(path: string, rspec: boolean, docs: boolean): Placed | 'code' | 
 
 /**
  * Whether the projects around a path may decide its area, so the folders it's in are worth reading: not where its path
- * says, nor for vendored code. Spec files may be RSpec's, which the folders say.
+ * says, nor for vendored code. Spec files may be RSpec's, which the folders say, and docs may be code, as
+ * .gitattributes can say.
  */
-export const needsFolders = (path: string) => !VENDORED.test(path) && typeof byPath(path, false, true) === 'string'
+export const needsFolders = (path: string) => !VENDORED.test(path) && typeof byPath(path, false, false) === 'string'
 
 /** What reads each file's area in a repository: what the files around them say, and the rules the reader set. */
 interface Ground {
@@ -569,10 +582,13 @@ interface Ground {
  * .gitattributes, what the path says, then for code the projects around it.
  */
 export function areaReader({ folders, attributes, rules }: Ground) {
-  const own = rules.flatMap((rule) => {
-    const test = patternTest(rule.pattern)
-    return test ? [{ test, rule }] : []
-  })
+  // The narrowest first, then the last set, which decides between equals.
+  const own = rules
+    .flatMap((rule, index) => {
+      const test = patternTest(rule.pattern)
+      return test ? [{ test, rule, index }] : []
+    })
+    .toSorted((a, b) => narrowness(b.rule.pattern) - narrowness(a.rule.pattern) || b.index - a.index)
   const documentation = attributeTest(attributes, 'linguist-documentation')
   const vendored = attributeTest(attributes, 'linguist-vendored')
   const projects = new Map<string, Set<Framework>>()
@@ -586,7 +602,7 @@ export function areaReader({ folders, attributes, rules }: Ground) {
   )
 
   const place = (path: string): Placed => {
-    const rule = own.findLast(({ test }) => test.test(path))?.rule
+    const rule = own.find(({ test }) => test.test(path))?.rule
     if (rule) return { area: rule.area, why: { by: 'rule', rule } }
     const said = vendored(path)
     if (said) return { area: null, why: { by: 'attribute', attribute: 'linguist-vendored' } }

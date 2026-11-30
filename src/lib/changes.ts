@@ -130,39 +130,45 @@ export async function readTexts(gh: GitHub, repo: string, batch: string[]): Prom
 }
 
 /**
- * The texts at `commit:path` expressions, however many, by expression: null for a file that's binary, too long or not
- * there. Those GitHub couldn't give are left out.
+ * Reads objects at `commit:path` expressions BLOBS_PER_READ to a query, and gives what each answer `holds`, by
+ * expression: those GitHub couldn't give, as a whole query that failed, are left out.
  */
-export async function readAllTexts(
-  gh: GitHub,
-  repo: string,
+async function readMany<T, V>(
   expressions: string[],
-): Promise<Map<string, string | null>> {
-  const found = new Map<string, string | null>()
+  read: (batch: string[]) => Promise<(T | 'failed')[]>,
+  holds: (answer: T) => V,
+): Promise<Map<string, V>> {
+  const found = new Map<string, V>()
   for (let start = 0; start < expressions.length; start += BLOBS_PER_READ) {
     const batch = expressions.slice(start, start + BLOBS_PER_READ)
-    const answers = await readTexts(gh, repo, batch)
+    const answers = await read(batch).catch(() => batch.map(() => 'failed' as const))
     batch.forEach((at, index) => {
-      const { content } = answers[index]
-      if (!('failed' in content)) found.set(at, 'text' in content ? content.text : null)
+      const answer = answers[index]
+      if (answer !== 'failed') found.set(at, holds(answer))
     })
   }
   return found
 }
 
+/**
+ * The texts at `commit:path` expressions, however many, by expression: null for a file that's binary, too long or not
+ * there. Those GitHub couldn't give are left out.
+ */
+export const readAllTexts = (gh: GitHub, repo: string, expressions: string[]) =>
+  readMany(
+    expressions,
+    async (batch) =>
+      (await readTexts(gh, repo, batch)).map(({ content }) => ('failed' in content ? 'failed' : content)),
+    (content) => ('text' in content ? content.text : null),
+  )
+
 /** The files' versions at `commit:path` expressions, without their texts, by expression: those GitHub could give. */
-export async function readVersions(gh: GitHub, repo: string, expressions: string[]): Promise<Map<string, string>> {
-  const found = new Map<string, string>()
-  for (let start = 0; start < expressions.length; start += BLOBS_PER_READ) {
-    const batch = expressions.slice(start, start + BLOBS_PER_READ)
-    const blobs = await readBlobs(gh, repo, batch, '').catch(() => batch.map(() => 'failed' as const))
-    batch.forEach((at, index) => {
-      const blob = blobs[index]
-      if (blob !== 'failed') found.set(at, blob?.oid ?? NO_FILE)
-    })
-  }
-  return found
-}
+export const readVersions = (gh: GitHub, repo: string, expressions: string[]) =>
+  readMany(
+    expressions,
+    (batch) => readBlobs(gh, repo, batch, ''),
+    (blob) => blob?.oid ?? NO_FILE,
+  )
 
 /** The blobs at `commit:path` expressions, in one query, with their ids and `fields`: null where there's no file. */
 const readBlobs = <T>(gh: GitHub, repo: string, batch: string[], fields: string) =>
@@ -178,28 +184,23 @@ export interface Listing {
  * The folders at `commit:folder/` expressions, by expression: null where there's no such folder. The root is
  * `commit:`. Those GitHub couldn't give are left out.
  */
-export async function readListings(
-  gh: GitHub,
-  repo: string,
-  expressions: string[],
-): Promise<Map<string, Listing | null>> {
-  type Tree = { entries: { name: string; type: string }[] }
-  const found = new Map<string, Listing | null>()
-  for (let start = 0; start < expressions.length; start += BLOBS_PER_READ) {
-    const batch = expressions.slice(start, start + BLOBS_PER_READ)
-    const trees = await readObjects<Tree>(gh, repo, batch, '... on Tree { entries { name type } }').catch(() =>
-      batch.map(() => 'failed' as const),
-    )
-    batch.forEach((at, index) => {
-      const tree = trees[index]
-      if (tree === 'failed') return
-      const named = (type: string) => tree?.entries.filter((entry) => entry.type === type).map((entry) => entry.name)
+export const readListings = (gh: GitHub, repo: string, expressions: string[]) =>
+  readMany(
+    expressions,
+    (batch) =>
+      readObjects<{ entries?: { name: string; type: string }[] }>(
+        gh,
+        repo,
+        batch,
+        '... on Tree { entries { name type } }',
+      ),
+    (tree): Listing | null => {
       // A path that names a file, not a folder, has no entries.
-      found.set(at, tree?.entries ? { files: named('blob') ?? [], folders: named('tree') ?? [] } : null)
-    })
-  }
-  return found
-}
+      if (!tree?.entries) return null
+      const named = (type: string) => tree.entries!.filter((entry) => entry.type === type).map((entry) => entry.name)
+      return { files: named('blob'), folders: named('tree') }
+    },
+  )
 
 /** The objects at `commit:path` expressions, in one query, as `selection` reads them: null where there's none. */
 async function readObjects<T>(

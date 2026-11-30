@@ -10,7 +10,7 @@ import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { nextTick, ref, useTemplateRef, watchPostEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { kbds, useKeys } from '@/components/keys'
+import { kbds, layerOpen, useKeys } from '@/components/keys'
 import AreaCard from '@/components/pull/AreaCard.vue'
 import { COLUMN, columnOpen, columnWidth } from '@/components/pull/column'
 import ColumnEdge from '@/components/pull/ColumnEdge.vue'
@@ -36,8 +36,9 @@ useKeys({
   layers: [() => stepLayer(-1), () => stepLayer(1)],
   allChanges: showAllChanges,
   folders: [() => foldFolders(true), () => foldFolders(false)],
+  // A menu, popover or tooltip open takes Escape first.
   widen: () => {
-    if (!onlyArea.value) return false
+    if (!onlyArea.value || layerOpen()) return false
     onlyArea.value = null
   },
   search: async () => {

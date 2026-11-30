@@ -459,7 +459,7 @@
       },
       "areas": {
         "title": "Your areas",
-        "help": "Rules you set with Count as… on a file's area, for each repository. The last that covers a file decides.",
+        "help": "Rules you set with Count as… on a file's area, for each repository. For a file, the rule for the deepest folder it's in decides.",
         "none": "None yet. In a pull request, click a file's area to count it as another.",
         "remove": "Remove the rule for {pattern} in {repo}"
       }

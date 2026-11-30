@@ -5,12 +5,12 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import { useToast } from '@nuxt/ui/composables'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { areaName, onTag, patternName, placeName, reasonOf } from '@/components/pull/areas'
+import { areaName, onTag, placeName, reasonOf } from '@/components/pull/areas'
 import { areaColor } from '@/components/pull/looks'
-import { covers, ruleFor } from '@/lib/areas'
+import { covers, patternName, ruleFor } from '@/lib/areas'
 import { formatNumber, formatPath } from '@/locale'
 import { areaCard, countAs, dropRule } from '@/stores/areas'
 import { listedFiles, subject } from '@/stores/pull'
@@ -38,12 +38,23 @@ watch(areaCard, (card) => {
   elsewhere = false
   if (card) from = card.anchor
 })
+// A file gone from the diff, as after a push, takes its card with it.
+watch(file, (found) => found || (areaCard.value = null))
+
+// The areas to pick from take the focus from the button that showed them.
+const choices = useTemplateRef<HTMLElement>('choices')
+async function choose() {
+  choosing.value = true
+  await nextTick()
+  choices.value?.querySelector('button')?.focus()
+}
 
 const pattern = computed(() => (file.value ? ruleFor(file.value.path) : ''))
 // Generated files stay out of the areas, whatever a rule says.
-const here = computed(
-  () => listedFiles.value.filter((each) => !each.generated && covers(pattern.value, each.path)).length,
-)
+const here = computed(() => {
+  const covered = covers(pattern.value)
+  return listedFiles.value.filter((each) => !each.generated && covered(each.path)).length
+})
 const others = computed(() => AREAS.filter((area) => area !== placed.value?.area))
 const lines = computed(() => (file.value ? file.value.additions + file.value.deletions : 0))
 
@@ -118,7 +129,7 @@ function closed(event: Event) {
             size="xs"
             icon="i-octicon-pencil-16"
             :label="t('areas.countAs')"
-            @click="choosing = true"
+            @click="choose"
           />
         </div>
         <div v-else class="space-y-2 border-t border-default pt-3">
@@ -128,7 +139,7 @@ function closed(event: Event) {
             </template>
             <template #here>{{ t('areas.here', { n: formatNumber(here) }, here) }}</template>
           </i18n-t>
-          <div class="grid grid-cols-2 gap-0.5">
+          <div ref="choices" class="grid grid-cols-2 gap-0.5">
             <button
               v-for="area in others"
               :key="area"

@@ -1,5 +1,5 @@
 // What the page says of an area and of why a file is in it, and a file's area tag, which opens the card that says it.
-import type { Placed, Side } from '@/lib/areas'
+import { patternName, type Placed, type Side } from '@/lib/areas'
 import { formatPath, i18n } from '@/locale'
 import { areaCard, toggleAreaCard } from '@/stores/areas'
 import type { Area } from '@/types'
@@ -7,9 +7,6 @@ import type { Area } from '@/types'
 const { t } = i18n.global
 
 export const areaName = (area: Area) => t(`areas.names.${area}`)
-
-/** A rule's pattern as the reader reads it: without the backslashes that keep signs in folders' names as they are. */
-export const patternName = (pattern: string) => pattern.replace(/\\(.)/g, '$1')
 
 /** What a file's area is called, or what it is when it's in none, as its tag says. */
 export const placeName = ({ area, why }: Placed) =>

@@ -185,6 +185,9 @@ export const modified = (event: KeyboardEvent) => event.ctrlKey || event.metaKey
 export const plainClick = (event: MouseEvent) =>
   event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
 
+/** Whether a menu, popover, dialog or tooltip is open, which takes Escape to close itself. */
+export const layerOpen = () => !!document.querySelector('[data-dismissable-layer]')
+
 /** Whether the page has no focus of its own: nothing, or the body. */
 export const nothingFocused = () => !document.activeElement || document.activeElement === document.body
 

@@ -26,6 +26,7 @@ const github = vi.hoisted(() => ({
   // A read of listings held until let go, and one of a commit's changes.
   hold: null as Promise<void> | null,
   rangeHold: null as Promise<void> | null,
+  textReads: 0,
 }))
 vi.mock('@/lib/pull', async (original) => ({
   ...(await original<typeof import('@/lib/pull')>()),
@@ -57,8 +58,10 @@ vi.mock('@/lib/changes', async (original) => ({
     const readable = at.filter((each) => !github.unreadable.has(each))
     return new Map(readable.map((each) => [each, github.listings.get(each) ?? null]))
   },
-  readAllTexts: async (_gh: unknown, _repo: string, at: string[]) =>
-    new Map(at.map((each) => [each, github.manifests.get(each) ?? null])),
+  readAllTexts: async (_gh: unknown, _repo: string, at: string[]) => {
+    github.textReads++
+    return new Map(at.map((each) => [each, github.manifests.get(each) ?? null]))
+  },
 }))
 vi.mock('@/lib/checks', async (original) => ({
   ...(await original<typeof import('@/lib/checks')>()),
@@ -161,6 +164,7 @@ beforeEach(() => {
   github.heads = ['h1']
   github.listingsFail = false
   github.unreadable = new Set()
+  github.textReads = 0
   github.rangeHold = null
   github.hold = null
   github.changes = new Map([['h1', { mergeBase: 'base', files: FILES, capped: false }]])
@@ -265,6 +269,33 @@ describe('the areas, read in part', () => {
     expect(listedFiles.value[0].place?.why).toEqual({ by: 'project', framework: 'nuxt', root: '' })
   })
 
+  it('are read once while texts mark files generated, and not at all for a page closed meanwhile', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: [...FILES, file('gen/client.ts')], capped: false })
+    github.manifests.set('h1:gen/client.ts', '// @generated\n')
+    const gate = held()
+    github.hold = gate.promise
+    await opened()
+    gate.open()
+    await flushPromises()
+    expect(github.listed.length).toBe(new Set(github.listed).size)
+    expect(areasOf()).toContain('gen/client.ts:-')
+    // Closed while its folders are read, a page reads no manifests for them.
+    github.listed = []
+    github.textReads = 0
+    const again = held()
+    github.hold = again.promise
+    github.heads = ['h2']
+    github.changes.set('h2', { mergeBase: 'base', files: FILES, capped: false })
+    openPull.value = null
+    await flushPromises()
+    openPull.value = { ...REF }
+    await flushPromises()
+    openPull.value = null
+    again.open()
+    await flushPromises()
+    expect(github.textReads).toBe(0)
+  })
+
   it('need no folders where the paths say it all', async () => {
     github.changes.set('h1', { mergeBase: 'base', files: [file('README.md'), file('test/a.test.ts')], capped: false })
     await opened()
@@ -342,13 +373,16 @@ describe('counting files as another area', () => {
     expect(settings.areas.map((rule) => [rule.pattern, rule.area])).toEqual([['test/**', 'docs']])
   })
 
-  it('keeps a rule counted again where it was, so narrower rules after it still win', async () => {
+  it('lets a folder counted decide its files, whatever is counted for the folders around it, before or after', async () => {
     await opened()
     countAs('server/**', 'backend')
     countAs('server/api/**', 'frontend')
     countAs('server/**', 'code')
     await flushPromises()
     expect(areasOf()).toContain('server/api/books.ts:frontend')
+    countAs('server/api/**', 'tests')
+    await flushPromises()
+    expect(areasOf()).toContain('server/api/books.ts:tests')
   })
 
   it('replaces a rule for the same files', async () => {

@@ -137,10 +137,12 @@ describe('a file’s area', () => {
     })
   })
 
-  it('takes the reader’s rules first, the last one that matches deciding', () => {
+  it('takes the reader’s rules first, the narrowest one that matches deciding, then the last', () => {
+    // A rule for a folder set after one for a folder in it doesn't take that folder's files.
     const place = reader({}, [
-      { repo: 'acme/web', pattern: 'apps/web/**', area: 'backend' },
       { repo: 'acme/web', pattern: 'apps/web/ui/**', area: 'frontend' },
+      { repo: 'acme/web', pattern: 'apps/web/**', area: 'code' },
+      { repo: 'acme/web', pattern: 'apps/web/**', area: 'backend' },
       { repo: 'acme/web', pattern: '/README.md', area: 'config' },
     ])
     expect(place('apps/web/routes.ts')).toEqual({
@@ -195,16 +197,16 @@ describe('a rule for a file', () => {
   it('covers the folder it’s in and what’s under it, or a file at the root alone', () => {
     expect(ruleFor('apps/web/pages/api/me.ts')).toBe('apps/web/pages/api/**')
     expect(ruleFor('README.md')).toBe('/README.md')
-    expect(covers('apps/web/pages/api/**', 'apps/web/pages/api/auth/me.ts')).toBe(true)
-    expect(covers('apps/web/pages/api/**', 'apps/web/pages/apis/me.ts')).toBe(false)
-    expect(covers('/README.md', 'README.md')).toBe(true)
-    expect(covers('/README.md', 'docs/README.md')).toBe(false)
+    expect(covers('apps/web/pages/api/**')('apps/web/pages/api/auth/me.ts')).toBe(true)
+    expect(covers('apps/web/pages/api/**')('apps/web/pages/apis/me.ts')).toBe(false)
+    expect(covers('/README.md')('README.md')).toBe(true)
+    expect(covers('/README.md')('docs/README.md')).toBe(false)
   })
 
   it('keeps the signs in a folder’s name, as a route’s `[slug]`, as they are', () => {
     for (const path of ['app/blog/[slug]/page.tsx', 'src/routes/[...all]/+page.svelte', '#notes/a.md', 'a/b*c/d.ts'])
-      expect(covers(ruleFor(path), path)).toBe(true)
-    expect(covers(ruleFor('app/blog/[slug]/page.tsx'), 'app/blog/s/page.tsx')).toBe(false)
+      expect(covers(ruleFor(path))(path)).toBe(true)
+    expect(covers(ruleFor('app/blog/[slug]/page.tsx'))('app/blog/s/page.tsx')).toBe(false)
   })
 })
 
@@ -214,6 +216,8 @@ describe('the folders around the changed files', () => {
     expect(needsFolders('app/books.json')).toBe(true)
     expect(needsFolders('config/books.json')).toBe(false)
     expect(needsFolders('README.md')).toBe(false)
+    // Code in docs/ or examples/ may not be docs, as a repository's .gitattributes can say.
+    expect(needsFolders('examples/shop/app/models/user.rb')).toBe(true)
     expect(needsFolders('src/app.test.ts')).toBe(false)
     expect(needsFolders('public/logo.svg')).toBe(false)
     expect(needsFolders('node_modules/x/index.js')).toBe(false)
