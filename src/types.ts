@@ -166,6 +166,19 @@ export interface Item {
   merge: Merge | null
   /** Lines added and removed, for pull requests. */
   diff: { additions: number; deletions: number } | null
+  /** Where a pull request sits in a stack of them. A copy kept from before Zimam read stacks has none either. */
+  stack?: StackPlace
+}
+
+/**
+ * A pull request's place in a stack: GitHub's stacked pull requests, each on the branch of the one below, the bottom
+ * one on the stack's base. The stack has a number of its own, among the repository's issues and pull requests.
+ */
+export interface StackPlace {
+  number: number
+  /** From the bottom, 1 first. */
+  position: number
+  size: number
 }
 
 /** One of the reader's branches without a pull request, as the list shows it: titled by its name, with no number. */

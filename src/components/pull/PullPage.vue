@@ -13,6 +13,7 @@ import PullLayout from '@/components/pull/PullLayout.vue'
 import { formatNumber } from '@/locale'
 import { syncNow } from '@/stores/data'
 import { problem, pull, refreshPull, reloadPull } from '@/stores/pull'
+import { readLayersAgain } from '@/stores/stack'
 import { openSettings } from '@/stores/ui'
 import {
   activeView,
@@ -31,10 +32,10 @@ const { t } = useI18n()
 useKeys({
   back: leavePull,
   pulls: [() => moveTo(neighbors.value.next), () => moveTo(neighbors.value.previous)],
-  // Checking GitHub for changes here checks the pull request too.
+  // Checking GitHub for changes here checks the pull request too, and its stack's other layers.
   refresh: () => {
     void syncNow(true)
-    void refreshPull()
+    readLayersAgain(refreshPull())
   },
 })
 // When the pull request can't be read, what says so is the page's main part, as the diff is otherwise.

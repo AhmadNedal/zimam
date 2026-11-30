@@ -11,6 +11,7 @@ import type {
   Repo,
   RepoBasics,
   Review,
+  StackPlace,
 } from '@/types'
 
 export const PERSON = 'login avatarUrl(size: 64)'
@@ -26,8 +27,11 @@ const SHARED = `
     comments { totalCount }
     repository { id }`
 
+// A pull request's place in a stack, if it's in one. It costs nothing more: it's no list.
+const STACK_PLACE = 'stackEntry { position stack { number size } }'
+
 const ISSUE = `fragment IssueFields on Issue { kind: __typename stateReason ${SHARED} }`
-const PR = `fragment PrFields on PullRequest { kind: __typename isDraft reviewDecision additions deletions ${SHARED} }`
+const PR = `fragment PrFields on PullRequest { kind: __typename isDraft reviewDecision additions deletions ${STACK_PLACE} ${SHARED} }`
 
 // What changes on an open pull request without changing its update time: its checks, and whether it conflicts with a
 // base branch that moved. Asking for `mergeable` makes GitHub work it out, so closed pull requests don't ask. Every
@@ -198,7 +202,7 @@ export const NODES = `
 
 export const PR_STATUS = `
   query($ids: [ID!]!) {
-    nodes(ids: $ids) { ... on PullRequest { id isDraft reviewDecision ${STATUS} } }
+    nodes(ids: $ids) { ... on PullRequest { id isDraft reviewDecision ${STATUS} ${STACK_PLACE} } }
   }`
 
 /** The open pull requests that ask for a review from the viewer, or from a team of theirs. Each costs a point. */
@@ -278,6 +282,12 @@ export interface RawItem {
   comments: { totalCount: number }
   repository: { id: string }
   commits?: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] }
+  stackEntry?: RawStackPlace | null
+}
+
+interface RawStackPlace {
+  position: number
+  stack: { number: number; size: number }
 }
 
 export function toItem(raw: RawItem): Item {
@@ -302,16 +312,47 @@ export function toItem(raw: RawItem): Item {
   }
 }
 
-/** What a pull request's status says. */
-export const STATUS_FIELDS = ['review', 'checks', 'merge'] as const
+/**
+ * What a pull request's status says, and its place in a stack, which can change without its update time changing
+ * either: a layer added on top makes the stack bigger.
+ */
+type Status = Pick<Item, 'review' | 'checks' | 'merge' | 'stack'>
 
-export type RawStatus = Pick<RawItem, 'isDraft' | 'reviewDecision' | 'mergeable' | 'commits'>
+export type RawStatus = Pick<RawItem, 'isDraft' | 'reviewDecision' | 'mergeable' | 'commits' | 'stackEntry'> & {
+  /** A pull request's own rollup, which is its head's, as a stack's layers ask for it. */
+  statusCheckRollup?: { state: string } | null
+}
 
 /** A closed pull request has no checks or conflicts that still matter, so it shows none. */
-export function toStatus(raw: RawStatus, open: boolean): Pick<Item, (typeof STATUS_FIELDS)[number]> {
-  const state = raw.commits?.nodes[0]?.commit.statusCheckRollup?.state
-  return { review: toReview(raw), checks: open ? toChecks(state) : null, merge: open ? toMerge(raw) : null }
+export function toStatus(raw: RawStatus, open: boolean): Status & { review: Review } {
+  const state = (raw.statusCheckRollup ?? raw.commits?.nodes[0]?.commit.statusCheckRollup)?.state
+  return {
+    review: toReview(raw),
+    checks: open ? toChecks(state) : null,
+    merge: open ? toMerge(raw) : null,
+    stack: toStackPlace(raw.stackEntry),
+  }
 }
+
+function toStackPlace(raw: RawStackPlace | null | undefined): StackPlace | undefined {
+  return raw ? { number: raw.stack.number, position: raw.position, size: raw.stack.size } : undefined
+}
+
+const is = (a: unknown, b: unknown) => a === b
+// How each field of a status is compared, so a field added to it can't be left out.
+const SAME: { [K in keyof Status]-?: (a: Status[K], b: Status[K]) => boolean } = {
+  review: is,
+  checks: is,
+  merge: is,
+  stack: (a, b) =>
+    a === b ||
+    (!!a &&
+      !!b &&
+      Object.keys({ ...a, ...b }).every((key) => a[key as keyof StackPlace] === b[key as keyof StackPlace])),
+}
+
+export const sameStatus = (a: Status, b: Status) =>
+  (Object.keys(SAME) as (keyof Status)[]).every((field) => (SAME[field] as typeof is)(a[field], b[field]))
 
 // GitHub gives no decision where the branch doesn't require a review, even after someone approves.
 export function toReview(raw: Pick<RawItem, 'isDraft' | 'reviewDecision'>): Review {

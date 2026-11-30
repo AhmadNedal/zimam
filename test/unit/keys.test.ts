@@ -52,6 +52,55 @@ describe('useKeys', () => {
     expect(views.mock.calls.map((call) => call[1])).toEqual([0, 8])
   })
 
+  it("takes another layout's key by where it is first, as Arabic's Shift and [ types <, then by what it types", () => {
+    const calls: string[] = []
+    answering({ layers: [() => calls.push('down'), () => calls.push('up')], search: () => calls.push('search') })
+    // An Arabic layout: its letter keys say so. It puts { on V, and / on Shift and L.
+    press({ key: 'ت', code: 'KeyJ' })
+    press({ key: '<', code: 'BracketLeft', shiftKey: true })
+    press({ key: '>', code: 'BracketRight', shiftKey: true })
+    press({ key: '{', code: 'KeyV', shiftKey: true })
+    press({ key: '/', code: 'KeyL', shiftKey: true })
+    expect(calls).toEqual(['down', 'up', 'down', 'search'])
+    // A Latin layout that puts { and / where other keys are, as Dvorak does.
+    press(j)
+    press({ key: '{', code: 'Minus', shiftKey: true })
+    press({ key: '/', code: 'BracketLeft' })
+    expect(calls.slice(4)).toEqual(['down', 'search'])
+  })
+
+  it("learns the layout from letters alone, so a Latin layout's signs stay what it types", () => {
+    const calls: string[] = []
+    answering({
+      settings: () => calls.push('settings'),
+      help: () => calls.push('help'),
+      search: () => calls.push('search'),
+      views: () => calls.push('view'),
+    })
+    press(j)
+    // AZERTY types , and ? on M, and & where 1 is.
+    press({ key: ',', code: 'KeyM' })
+    press({ key: '?', code: 'KeyM', shiftKey: true })
+    press({ key: '&', code: 'Digit1' })
+    // German types @ with AltGr, µ with AltGr on Linux, which holds no Ctrl or Alt, and - where / is; Turkish types ı on I.
+    press({ key: '@', code: 'KeyQ', ctrlKey: true, altKey: true })
+    press({ key: 'ı', code: 'KeyI' })
+    press({ key: 'µ', code: 'KeyM' })
+    press({ key: '-', code: 'Slash' })
+    expect(calls).toEqual(['settings', 'help'])
+  })
+
+  it("goes by what a digit's key types with Shift, whatever the layout", () => {
+    const calls: string[] = []
+    answering({ views: () => calls.push('view'), help: () => calls.push('help') })
+    // Russian types ? with Shift and 7, and Cyrillic letters.
+    press({ key: 'о', code: 'KeyJ' })
+    press({ key: '?', code: 'Digit7', shiftKey: true })
+    press({ key: '!', code: 'Digit1', shiftKey: true })
+    press({ key: '7', code: 'Digit7' })
+    expect(calls).toEqual(['help', 'view'])
+  })
+
   it('takes a key from another layout by where it is: ت is j, ؟ is ?', () => {
     const rows = vi.fn()
     const help = vi.fn()

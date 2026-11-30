@@ -191,13 +191,18 @@
       "quarter": "In the last 3 months",
       "stale": "Quiet for 3+ months"
     },
+    "stack": {
+      "title": "Stack",
+      "unpick": "Stop showing only stack {name}"
+    },
     "sorts": {
       "updated": "Recently updated",
       "ready": "Ready to merge",
       "created": "Newest",
       "oldest": "Oldest",
       "comments": "Most discussed",
-      "quiet": "Longest quiet"
+      "quiet": "Longest quiet",
+      "stack": "Stack order"
     },
     "more": "{n} more, type to narrow them down",
     "syntax": {
@@ -207,6 +212,7 @@
       "assignee": "Assigned to someone",
       "label": "Has any of these labels",
       "repo": "In a repository",
+      "stack": "Pull requests in a stack, by its number",
       "is": "Also open, closed, merged, issue, pr, branch and conflicting",
       "no": "Unassigned, or no:label for those without a label",
       "me": "You, whoever the token belongs to",
@@ -246,7 +252,12 @@
     "moreLabels": "Also labeled {names}",
     "diff": "Lines changed: {added} added, {removed} removed",
     "branch": "Your branch, without a pull request",
-    "pushed": "pushed {time}"
+    "pushed": "pushed {time}",
+    "stack": {
+      "place": "{position} of {size}",
+      "show": "Stack {n}: show only its pull requests",
+      "waitsOn": "waits on {numbers}"
+    }
   },
   "checks": {
     "title": "Checks",
@@ -345,12 +356,14 @@
       "back": "Back to the list",
       "pulls": "Next or previous pull request, or branch",
       "commits": "Previous or next commit",
+      "layers": "Pull request below or above in the stack",
       "allChanges": "Show all changes",
       "folders": "Fold every folder in the files tree, or unfold them all",
       "changes": "Next or previous change",
       "files": "Next or previous file",
       "viewed": "Mark the file viewed, or the file or folder focused in the files tree",
-      "compareParts": "Files, commits, checks; again to fold"
+      "compareParts": "Files, commits, checks; again to fold",
+      "stackParts": "Files, conversation, commits, checks, stack; again to fold"
     }
   },
   "sync": {
@@ -632,9 +645,34 @@
       "conversation": "Conversation",
       "commits": "Commits",
       "checks": "Checks",
-      "files": "Files"
+      "files": "Files",
+      "stack": "Stack"
     },
     "tabsLabel": "Parts of the pull request",
+    "stack": {
+      "layers": "Pull requests of stack {n}",
+      "base": "the stack's base",
+      "reading": "Counting the files you viewed",
+      "conflicts": "Conflicts",
+      "under": "Open {n}, the pull request this one goes into",
+      "mergesWith": "Merging {n} merges {layers} with it, into {base}",
+      "mergesAlone": "{n} merges into {base} on its own",
+      "blockers": {
+        "closed": "{n} is closed",
+        "draft": "{n} is a draft",
+        "conflicts": "{n} conflicts with {base}",
+        "failing": "{n} has failing checks",
+        "changes": "{n} has changes requested",
+        "required": "{n} needs an approving review"
+      },
+      "checksPass": "Checks pass on {layers}",
+      "checksRunning": "Checks still running on {layers}",
+      "approved": "Approved: {layers}",
+      "noReview": "No review needed",
+      "viewedIn": "You've viewed {n} of {of} files in {layers}",
+      "onGitHub": "Zimam only shows the stack: merge and restack it on GitHub.",
+      "openOnGitHub": "Open {n} on GitHub"
+    },
     "previous": "Previous pull request",
     "next": "Next pull request",
     "failed": "Couldn't load this pull request.",

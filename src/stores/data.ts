@@ -2,13 +2,13 @@ import { computed, reactive, ref, shallowRef, triggerRef, watch } from 'vue'
 
 import { deleteCache, seenKey } from '@/lib/cache'
 import { readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
-import type { Context } from '@/lib/filters'
+import { stackValue, type Context } from '@/lib/filters'
 import { createGitHub, type GitHub } from '@/lib/github'
 import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
 import { repoCommitUrl, type CompareAddress, type IssueRef } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { idleStatus, syncKey, Syncer, TICK, type SyncStatus, type SyncStore } from '@/lib/sync'
-import { noOne, type Item, type ListItem, type Me, type Repo, type Workspace } from '@/types'
+import { noOne, type Item, type ListItem, type Me, type Repo, type StackPlace, type Workspace } from '@/types'
 
 import { now } from './clock'
 import { activeWorkspace, removeWorkspace } from './settings'
@@ -46,6 +46,52 @@ export const issueRef = (item: ListItem): IssueRef | null => (item.kind === 'iss
 
 export function displayRepo(fullName: string): string {
   return oneOwner.value ? (fullName.split('/')[1] ?? fullName) : fullName
+}
+
+/** The stack a listed pull request is in, as the list's filter names it, or null. */
+function stackValueOf(item: ListItem): string | null {
+  const repo = repos.value.get(item.repoId)
+  return repo && item.stack ? stackValue(repo.fullName, item.stack.number) : null
+}
+
+/** The pull requests of each stack the list holds, bottom first, by their stack's value. */
+const stacks = computed(() => {
+  const found = new Map<string, Item[]>()
+  for (const item of items.value.values()) {
+    const stack = item.kind === 'pr' ? stackValueOf(item) : null
+    if (stack) found.set(stack, [...(found.get(stack) ?? []), item])
+  }
+  for (const layers of found.values()) layers.sort((a, b) => a.stack!.position - b.stack!.position)
+  return found
+})
+
+/**
+ * The stack a listed pull request is in, as the list's filter names it, and where it sits there, in a stack as big as
+ * the list knows it to be: a merged one isn't read again, so its own copy misses layers put on top since.
+ */
+export function stackOf(item: ListItem): { value: string; place: StackPlace } | null {
+  const value = stackValueOf(item)
+  if (!value || !item.stack) return null
+  const size = Math.max(item.stack.size, ...(stacks.value.get(value) ?? []).map((layer) => layer.stack!.size))
+  return { value, place: { ...item.stack, size } }
+}
+
+/** A listed pull request with the others of its stack the list holds, bottom first: alone, outside a stack. */
+export function withStack(item: Item): Item[] {
+  const value = stackValueOf(item)
+  return (value && stacks.value.get(value)) || [item]
+}
+
+/**
+ * The open pull requests below one in its stack, bottom first: they merge with it, so it waits on them. A closed one
+ * isn't read again, so the list can't tell it's still in the stack: the page says so.
+ */
+export function waitingOn(item: ListItem): Item[] {
+  const value = stackValueOf(item)
+  const position = item.stack?.position ?? 0
+  return (value ? (stacks.value.get(value) ?? []) : []).filter(
+    (layer) => layer.state === 'open' && layer.stack!.position < position,
+  )
 }
 
 export const people = computed(() => {

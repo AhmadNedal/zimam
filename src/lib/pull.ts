@@ -7,6 +7,8 @@ import type { Who } from './people'
 import { AUTHOR_FIELDS, DESCRIPTION_FIELDS, POST_FIELDS, toAuthor, toPost, type Author, type Post } from './posts'
 import { ASSIGNEES, LABELS, pullState, toChecks, toMerge, toReview, toState } from './queries'
 import { joinHead, type IssueRef } from './refs'
+import { STACK, toStack, type Stack } from './stack'
+import type { GitHubTick } from './ticks'
 
 const AUTHOR = `author { ${AUTHOR_FIELDS} }`
 const REVIEWER = `requestedReviewer { kind: __typename ... on User { login avatarUrl(size: 64) } ... on Team { name slug organization { login } avatarUrl(size: 64) } ... on Bot { login avatarUrl(size: 64) } ... on Mannequin { login avatarUrl(size: 64) } }`
@@ -120,6 +122,7 @@ const PULL = `
         ${page('files', false)}
         ${page('timelineItems', false)}
         ${page('reviewThreads', false)}
+        ${STACK}
       }
     }
   }`
@@ -200,7 +203,23 @@ export function mergeStanding(pull: Pull): MergeStanding {
 /** A changed file as GitHub's pull request lists it: whether the reader ticked it viewed there. */
 export interface ChangedFileSummary {
   path: string
-  viewedOnGitHub: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
+  viewedOnGitHub: GitHubTick
+}
+
+const toFileSummary = (raw: Raw): ChangedFileSummary => ({ path: raw.path, viewedOnGitHub: raw.viewerViewedState })
+
+/**
+ * A pull request's changed files on their own, as far as its page reads them, a point for every 100, and whether that
+ * was all of them.
+ */
+export async function readFileSummaries(
+  gh: GitHub,
+  id: string,
+): Promise<{ files: ChangedFileSummary[]; whole: boolean }> {
+  const query = `query($id: ID!) { node(id: $id) { ... on PullRequest { ${page('files', false)} } } }`
+  const first = (await gh.query<Raw>(query, { id })).node.files
+  const { nodes, all } = await restOf(gh, id, 'files', first)
+  return { files: nodes.map(toFileSummary), whole: all }
 }
 
 export interface Pull {
@@ -238,6 +257,8 @@ export interface Pull {
   threads: ReviewThread[]
   /** Whether its conversation or its review threads go on past what is read of them, the latest left out. */
   cut: boolean
+  /** The stack it's in, if any. */
+  stack: Stack | null
 }
 
 type Raw = any // The raw answer isn't typed field by field.
@@ -381,9 +402,10 @@ export async function readPull(gh: GitHub, ref: IssueRef, onHeads?: (heads: Pull
     })),
     commits: (raw.commits.nodes as Raw[]).map((node) => toCommit(node.commit)),
     commitCount: raw.commits.totalCount,
-    files: files.nodes.map((file) => ({ path: file.path, viewedOnGitHub: file.viewerViewedState })),
+    files: files.nodes.map(toFileSummary),
     entries: toEntries(timeline.nodes, threads),
     threads,
     cut: !timeline.all || !threadNodes.all,
+    stack: toStack(raw.stack, ref.repo),
   }
 }

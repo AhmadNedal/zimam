@@ -28,22 +28,24 @@ import {
   commitUrl,
   compareKey,
   isPullRef,
+  PULL_PARTS,
   refKey,
   repoCommitUrl,
   sameRef,
   subjectKey,
   type CompareRef,
   type IssueRef,
+  type PullPart,
 } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
-import { BASE, changeKey, onAllChanges, readFile, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
+import { BASE, onAllChanges, otherTicks, readTicked, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
 import type { FileMode, Item } from '@/types'
 
 import { branchOpened } from './branches'
-import { client, itemRef, items, status } from './data'
+import { client, itemRef, items, status, withStack } from './data'
 import { activeWorkspace, postShown, settings } from './settings'
 import { sharedRecord } from './shared'
-import { openSubjectKey, openSubject, pullScope } from './view'
+import { openCompare, openPull, openSubjectKey, openSubject, pullPart, pullScope } from './view'
 
 // --- What the reader saw: visits, viewed files, and a pull request's own file mode ----------------------------------
 
@@ -134,11 +136,12 @@ interface Session {
    */
   readFor: { copy: string; syncedAt: number | null; reads: number } | null
   /**
-   * The checks and conflicts the list's copy had when the page's last read started, each until a copy agrees with the
-   * page on it: a copy that differs from them and the page has news, where one that differs from the page alone is just
-   * behind it. And when that read started, for a list without a copy then.
+   * The checks and conflicts the list's copies had when the page's last read started, of the pull request and the other
+   * layers of its stack, each until a copy agrees with the page on it: a copy that differs from them and the page has
+   * news, where one that differs from the page alone is just behind it. And when that read started, for a list without
+   * a copy then.
    */
-  listed: ListStatus
+  listed: Listed
   readAt: number
   /**
    * Whether the reader went to GitHub's form for the compared branches' pull request: until they have one, their tab
@@ -206,7 +209,8 @@ async function readSubject(s: Session, onHeads: (heads: Heads) => void): Promise
 async function open(ref: IssueRef | CompareRef, gh: GitHub) {
   const s = newSession(ref, gh)
   session.value = s
-  if (isPullRef(ref)) s.listed = statusOf(listCopy(ref))
+  const own = isPullRef(ref) ? listCopy(ref) : undefined
+  if (own) s.listed = listedOf(withStack(own))
   s.readAt = Date.now()
   let subject: Subject
   try {
@@ -341,7 +345,7 @@ async function readAgain(s: Session): Promise<boolean> {
       s.refreshAgain = false
       if (s.subject === null || s.subject === 'failed') return false
       const before: Subject = s.subject
-      const listed = statusOf(copy.value)
+      const listed = listedOf(copies.value.map(({ item }) => item))
       const readAt = Date.now()
       const heads: { moved: boolean; read?: Promise<{ changes: Changes; attributes: string | null } | null> } = {
         moved: false,
@@ -533,6 +537,18 @@ const current = <T>(read: (s: Session) => T, otherwise: T) =>
 export const subject = current((s) => (s.subject === 'failed' ? null : s.subject), null)
 export const pull = computed(() => (subject.value && isPull(subject.value) ? subject.value : null))
 export const comparison = computed(() => (subject.value && !isPull(subject.value) ? subject.value : null))
+
+/**
+ * The parts the open page has beside its diff: two branches compared have no conversation, and only a pull request in
+ * a stack has its stack. Until its page is read, the list's copy says whether it's in one, or the address that asks
+ * for its stack.
+ */
+export const pageParts = computed<readonly PullPart[]>(() => {
+  if (openCompare.value) return PULL_PARTS.filter((part) => part !== 'conversation' && part !== 'stack')
+  const ref = openPull.value
+  const stacked = pull.value ? !!pull.value.stack : !!ref && (!!listCopy(ref)?.stack || pullPart.value === 'stack')
+  return stacked ? PULL_PARTS : PULL_PARTS.filter((part) => part !== 'stack')
+})
 export const problem = current((s) => s.problem, null)
 /** The branch a comparison can't find, when that's why it can't be read. */
 export const missingBranch = current((s) => s.missing, null)
@@ -605,11 +621,9 @@ function filesOf(run: Scope | null): Read<PullFile[]> {
   return found === 'failed' ? 'failed' : toFiles(s, found, run?.head ?? subject.value.headOid)
 }
 
-/** Every file the pull request changes, whatever commits the diff shows. */
-const allFiles = computed(() => {
-  const found = filesOf(null)
-  return Array.isArray(found) ? found : []
-})
+/** Every file the pull request changes, whatever commits the diff shows: read, on their way (null), or not to be had. */
+const wholeRead = computed(() => filesOf(null))
+const allFiles = computed(() => (Array.isArray(wholeRead.value) ? wholeRead.value : []))
 
 // --- Commits shown --------------------------------------------------------------------------------------------------
 
@@ -885,7 +899,7 @@ const viewedOnGitHub = computed(() => new Map(pull.value?.files.map((file) => [f
 /** GitHub's own tick on a file, which is on all the changes: VIEWED, DISMISSED once a change took it off, or none. */
 function gitHubOf(file: PullFile) {
   const whole = wholeFiles.value.get(file.path)
-  return whole && { state: viewedOnGitHub.value.get(whole.path), at: lastVersion(whole) }
+  return whole && { state: viewedOnGitHub.value.get(whole.path), head: lastVersion(whole) }
 }
 
 // A file's ticks by path. Only a list is ticks: the record's object has names of its own, like `constructor`.
@@ -895,19 +909,20 @@ function ticksAt(record: Record<string, string[]> | undefined, path: string | nu
 }
 
 /** A file's own ticks, under its path in a diff. */
-function ownOf(file: PullFile): FileTicks {
-  const seen = seenNow.value
-  return { ticked: ticksAt(seen?.ticked, file.path), unticked: ticksAt(seen?.unticked, file.path) }
-}
+const ownOf = (file: PullFile): FileTicks => ticksIn(session.value?.key ?? '', file.path)
 
-/** The ticks a file reads by besides its own: those under its names before or after a rename, and GitHub's own tick. */
-function othersOf(file: PullFile): string[] {
+/** A file's ticks under its names before or after a rename. */
+function renamedTicks(file: PullFile): string[] {
   const whole = wholeFiles.value.get(file.path)
   const names = new Set([file.oldPath, whole?.path, whole?.oldPath])
   names.delete(file.path)
-  const ticks = [...names].flatMap((name) => ticksAt(seenNow.value?.ticked, name))
+  return [...names].flatMap((name) => ticksAt(seenNow.value?.ticked, name))
+}
+
+/** The ticks a file reads by besides its own: under its other names, and GitHub's own. */
+function othersOf(file: PullFile): string[] {
   const onGitHub = gitHubOf(file)
-  return onGitHub?.state === 'VIEWED' ? [...ticks, changeKey(BASE, onGitHub.at)] : ticks
+  return otherTicks(renamedTicks(file), onGitHub?.state, onGitHub?.head ?? '')
 }
 
 /** How a file's change in a run's diff, or all the changes' (null), reads, or undefined while that can't be told. */
@@ -915,7 +930,7 @@ function readingOf(file: PullFile, run: Scope | null): Reading | undefined {
   const s = session.value
   const change = s && changeOf(s, file, run)
   if (!s || !change) return undefined
-  return readFile(ownOf(file), othersOf(file), change, baseVersion(s, file), gitHubOf(file)?.state === 'DISMISSED')
+  return readTicked(ownOf(file), renamedTicks(file), gitHubOf(file), change, baseVersion(s, file))
 }
 
 const readings = computed(() => new Map(listed.value.map((file) => [file.path, readingOf(file, scope.value)])))
@@ -956,6 +971,36 @@ const allOf = (found: PullFile[], read: (file: PullFile) => Reading | undefined)
 
 /** Whether files of the diff shown all read viewed, as a folder's. */
 export const allViewed = (found: PullFile[]) => allOf(found, viewedState)
+
+/**
+ * How many of the pull request's files read viewed in all its changes, of how many, leaving generated ones out, as a
+ * stack counts each of its layers: still being read, or null where they couldn't be, or GitHub didn't list them all.
+ */
+export const viewedOfAll = computed(() => {
+  const found = wholeRead.value
+  if (!found) return 'reading'
+  if (found === 'failed' || cappedOf(null)) return null
+  const counted = found.filter((file) => !file.generated)
+  return { n: counted.filter((file) => readingOf(file, null) === 'viewed').length, of: counted.length }
+})
+
+/**
+ * The paths of the pull request's files that only their texts mark as generated, at its head: a stack counts this
+ * layer by them once another layer opens, as it can't read every text.
+ */
+export const generatedByText = computed(() => {
+  const head = subject.value?.headOid
+  const found = wholeRead.value
+  if (!head || !Array.isArray(found)) return null
+  const paths = found.filter((file) => file.generated && isGenerated.value(file.path) === null)
+  return { head, paths: new Set(paths.map((file) => file.path)) }
+})
+
+/** A file's own ticks in a pull request the reader saw, by the pull request's key: as a stack counts its other layers. */
+export function ticksIn(key: string, path: string): FileTicks {
+  const seen = seenAll[key]
+  return { ticked: ticksAt(seen?.ticked, path), unticked: ticksAt(seen?.unticked, path) }
+}
 
 /** How many of the files shown are viewed, of how many, once there are some. */
 export const viewed = computed(() => {
@@ -1018,39 +1063,79 @@ export function showThreadsFile(thread: ReviewThread) {
 
 // --- Keeping up with the list ---------------------------------------------------------------------------------------
 
+/** A field of the list's copy as a value to compare: null for one the copy doesn't know. */
+type Said = string | null
+
 /**
- * What the list's copy of a pull request says that the page reads too, besides when it last changed, and when the two
- * differ on it: a copy that doesn't know whether it conflicts doesn't differ on that.
+ * What the page says of a pull request the list has a copy of: the open one, or another layer of its stack, said with
+ * the open one's stack.
  */
-const LISTED: Record<'checks' | 'merge', (onList: unknown, onPage: unknown) => boolean> = {
-  checks: (onList, onPage) => onList !== onPage,
-  merge: (onList, onPage) => onList !== null && onList !== onPage,
+type OnPage = Pick<Pull, 'id' | 'updatedAt' | 'checks' | 'merge' | 'stack'>
+
+/** What the page says of the pull requests it shows: the open one, then the other layers of its stack. */
+const onPageOf = (shown: Pull): OnPage[] => [
+  shown,
+  ...(shown.stack?.layers ?? [])
+    .filter((layer) => layer.id !== shown.id)
+    .map((layer) => ({ ...layer, stack: shown.stack })),
+]
+
+/**
+ * What the list's copy of a pull request says that the page reads too, besides when it last changed: each as the list
+ * and the page put it. `known`: the list differs only on what it knows, as whether a pull request conflicts.
+ */
+const LISTED = {
+  checks: { onList: (item: Item): Said => item.checks, onPage: (shown: OnPage): Said => shown.checks, known: false },
+  merge: { onList: (item: Item): Said => item.merge, onPage: (shown: OnPage): Said => shown.merge, known: true },
+  // A stack is its number and size. A copy kept from before Zimam read stacks says nothing of them.
+  stack: {
+    onList: ({ stack }: Item): Said => (stack ? `${stack.number} ${stack.size}` : null),
+    onPage: ({ stack }: OnPage): Said => (stack ? `${stack.number} ${stack.size}` : null),
+    known: true,
+  },
 }
 type Field = keyof typeof LISTED
 const FIELDS = Object.keys(LISTED) as Field[]
 
-/** What the list's copy of a pull request says, as far as it has one. */
-type ListStatus = Partial<Pick<Item, Field>>
-const statusOf = (item: Item | undefined): ListStatus =>
-  item ? Object.fromEntries(FIELDS.map((field) => [field, item[field]])) : {}
+/** Whether the list and the page differ on a field. */
+const differs = (field: Field, onList: Said | undefined, onPage: Said) =>
+  (!LISTED[field].known || onList !== null) && onList !== onPage
 
-/** Where the list's copy of the open pull request and the page differ, by field. */
-const differences = (item: Pick<Item, Field>, shown: Pull) =>
-  Object.fromEntries(FIELDS.map((field) => [field, LISTED[field](item[field], shown[field])])) as Record<Field, boolean>
+/** What the list's copy of a pull request says. */
+type ListStatus = Partial<Record<Field, Said>>
+const statusOf = (item: Item): ListStatus =>
+  Object.fromEntries(FIELDS.map((field) => [field, LISTED[field].onList(item)]))
+
+/** What the list's copies of pull requests say, by their ids. */
+type Listed = Record<string, ListStatus>
+const listedOf = (copies: Item[]): Listed => Object.fromEntries(copies.map((item) => [item.id, statusOf(item)]))
+
+/** Where the list's copy of a pull request and the page differ, by field. */
+const differences = (item: Item, shown: OnPage) =>
+  Object.fromEntries(
+    FIELDS.map((field) => [field, differs(field, LISTED[field].onList(item), LISTED[field].onPage(shown))]),
+  ) as Record<Field, boolean>
 
 /**
- * What the next copies' news counts from after the page was read again: what the list's copy had as the read started,
- * `started`, but what it counted from before, `before`, where the page came back without the list's news then, as when
- * GitHub's pull request lags behind its list. That news stays news, for the next syncs to read it again: without a
- * copy to count from before, as for a page read before the list had one, the news is what syncs bring after the read.
- * The page can't tell that from a list behind it then, so a copy behind the page reads it a few times too.
+ * What the next copies' news counts from after the page was read again: what the list's copies had as the read
+ * started, `started`, but what they counted from before, `before`, where the page came back without the list's news
+ * then, as when GitHub's pull request lags behind its list. That news stays news, for the next syncs to read it again:
+ * without a copy to count from before, as for a page read before the list had one, the news is what syncs bring after
+ * the read. The page can't tell that from a list behind it then, so a copy behind the page reads it a few times too.
  */
-function listedAfter(started: ListStatus, before: ListStatus, page: Pull): ListStatus {
-  const after = { ...started }
-  for (const field of FIELDS) {
-    if (!(field in started) || !LISTED[field](started[field], page[field])) continue
-    if (field in before) Object.assign(after, { [field]: before[field] })
-    else delete after[field]
+function listedAfter(started: Listed, before: Listed, page: Pull): Listed {
+  const after: Listed = {}
+  for (const shown of onPageOf(page)) {
+    const from = started[shown.id]
+    if (!from) continue
+    const kept = { ...from }
+    for (const field of FIELDS) {
+      if (!(field in from) || !differs(field, from[field], LISTED[field].onPage(shown))) continue
+      const earlier = before[shown.id]
+      if (earlier && field in earlier) kept[field] = earlier[field]
+      else delete kept[field]
+    }
+    after[shown.id] = kept
   }
   return after
 }
@@ -1061,38 +1146,56 @@ function listCopy(ref: IssueRef): Item | undefined {
   return undefined
 }
 
-/** The list's copy of the open pull request, once there's a page to compare it with. */
-const copy = computed(() => (pull.value ? items.value.get(pull.value.id) : undefined))
+/** The list's copies of the pull requests the page shows, each with what the page says of it. */
+const copies = computed(() =>
+  (pull.value ? onPageOf(pull.value) : []).flatMap((page) => {
+    const item = items.value.get(page.id)
+    return item ? [{ item, page }] : []
+  }),
+)
 
 /**
- * The list's copy of the open pull request when it says the page is behind, as after a new comment, a push, or checks
- * that finished: null when it doesn't, or when there's no copy or no page yet. The checks and conflicts the list reads
- * now and then can be older than the page's, so only those that changed in the list since the page's read started
- * count, or, without a copy then, those a sync since brought.
+ * The list's copies of the pull requests the page shows that say it's behind, as after a new comment, a push, or
+ * checks that finished, on the open pull request or another layer of its stack: null when none does, or when there's
+ * no page yet. The checks and conflicts the list reads now and then can be older than the page's, so only those that
+ * changed in the list since the page's read started count, or, without a copy then, those a sync since brought.
  */
 const behindBy = computed(() => {
   const s = session.value
-  const shown = pull.value
-  const item = copy.value
-  if (!s || !shown || !item) return null
-  const differ = differences(item, shown)
-  const known = s.listed
-  const news = (field: Field) =>
-    differ[field] && (field in known ? item[field] !== known[field] : (status.value.syncedAt ?? 0) > s.readAt)
-  const behind = item.updatedAt > shown.updatedAt || (item.state === 'open' && FIELDS.some(news))
-  return behind ? [shown.id, item.updatedAt, ...FIELDS.map((field) => `${item[field]}`)].join(' ') : null
+  const read = pull.value
+  if (!s || !read) return null
+  const behind = copies.value.filter(({ item, page }) => {
+    const differ = differences(item, page)
+    const known = s.listed[item.id] ?? {}
+    const onList = statusOf(item)
+    const news = (field: Field) =>
+      differ[field] && (field in known ? onList[field] !== known[field] : (status.value.syncedAt ?? 0) > s.readAt)
+    return item.updatedAt > page.updatedAt || (item.state === 'open' && FIELDS.some(news))
+  })
+  if (!behind.length) return null
+  // Every copy says what the page is behind, not only those behind now: one without a copy to count from is behind
+  // only after a sync, and a key that came and went with it would never run out of reads.
+  const said = copies.value.flatMap(({ item }) => [
+    item.id,
+    item.updatedAt,
+    ...FIELDS.map((field) => LISTED[field].onList(item)),
+  ])
+  return [read.id, ...said].join(' ')
 })
 
 // Where a copy agrees with the page, as one that caught up with it, is what the next copies' news count from.
-watch(copy, (item) => {
+watch(copies, (found) => {
   const s = session.value
-  const shown = pull.value
-  if (!s || !item || !shown) return
-  const differ = differences(item, shown)
-  const agreed: ListStatus = Object.fromEntries(
-    FIELDS.filter((field) => !differ[field]).map((field) => [field, item[field]]),
-  )
-  const known = { ...s.listed, ...agreed }
+  if (!s) return
+  const known = { ...s.listed }
+  for (const { item, page } of found) {
+    const differ = differences(item, page)
+    const onList = statusOf(item)
+    known[item.id] = {
+      ...known[item.id],
+      ...Object.fromEntries(FIELDS.filter((field) => !differ[field]).map((field) => [field, onList[field]])),
+    }
+  }
   if (JSON.stringify(known) !== JSON.stringify(s.listed)) s.listed = known
 })
 
@@ -1100,16 +1203,17 @@ watch(copy, (item) => {
 const READS = 3
 
 /**
- * Whether the list's copy of the open pull request and the page agree: on checks and conflicts, with the copy no newer
- * than the page. They do while either is missing.
+ * Whether the list's copies of the pull requests the page shows and the page agree: with no copy newer than the page,
+ * and on checks, conflicts and the stack, where the copy is open. A closed or merged one isn't read again, so what it
+ * says of those can stay behind for good. They agree while the page is missing.
  */
-const agree = computed(() => {
-  const shown = pull.value
-  const item = copy.value
-  if (!shown || !item) return true
-  const differ = differences(item, shown)
-  return !FIELDS.some((field) => differ[field]) && item.updatedAt <= shown.updatedAt
-})
+const agree = computed(() =>
+  copies.value.every(
+    ({ item, page }) =>
+      item.updatedAt <= page.updatedAt &&
+      (item.state !== 'open' || !FIELDS.some((field) => differences(item, page)[field])),
+  ),
+)
 
 // Once they agree, whichever caught up, as the list after the page's last read, the same news counts again, as checks
 // that run again.

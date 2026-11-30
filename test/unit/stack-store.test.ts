@@ -1,0 +1,467 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, watch } from 'vue'
+
+import type { ChangedFileSummary } from '@/lib/pull'
+import { subjectKey } from '@/lib/refs'
+import type { Layer, Stack } from '@/lib/stack'
+
+// The open pull request, what the reader ticked in each pull request, and GitHub's answers, as the test sets them.
+const fake = vi.hoisted(() => ({
+  files: new Map<string, ChangedFileSummary[] | Error>(),
+  // The pull requests whose lists GitHub cut short.
+  cut: new Set<string>(),
+  fileReads: [] as string[],
+  attributes: new Map<string, string>(),
+  versions: new Map<string, string>(),
+  versionReads: [] as string[][],
+  // A read of a layer's files held until let go.
+  hold: null as Promise<void> | null,
+  opened: [] as { number: number; part: string }[],
+}))
+const store = vi.hoisted(() => ({}) as Record<string, any>)
+// A text GitHub couldn't give.
+const FAILED = 'failed'
+
+vi.mock('@/lib/pull', () => ({
+  // GitHub answers as the files were when asked.
+  readFileSummaries: async (_gh: unknown, id: string) => {
+    fake.fileReads.push(id)
+    const files = fake.files.get(id)
+    await fake.hold
+    if (files instanceof Error) throw files
+    return { files: files ?? [], whole: !fake.cut.has(id) }
+  },
+}))
+vi.mock('@/lib/changes', async (original) => ({
+  ...(await original<typeof import('@/lib/changes')>()),
+  readTexts: async (_gh: unknown, _repo: string, at: string[]) =>
+    at.map((each) => {
+      const text = fake.attributes.get(each)
+      if (text === FAILED) return { content: { failed: true }, version: undefined }
+      return { content: text === undefined ? { missing: true } : { text }, version: undefined }
+    }),
+  readVersions: async (_gh: unknown, _repo: string, at: string[]) => {
+    fake.versionReads.push(at)
+    return new Map(at.flatMap((each) => (fake.versions.has(each) ? [[each, fake.versions.get(each)!]] : [])))
+  },
+}))
+vi.mock('@/stores/data', async () => {
+  const { shallowRef } = await import('vue')
+  store.client = shallowRef({})
+  store.items = shallowRef(new Map())
+  return { client: store.client, items: store.items }
+})
+vi.mock('@/stores/pull', async () => {
+  const { reactive, shallowRef } = await import('vue')
+  store.pull = shallowRef(null)
+  store.viewedOfAll = shallowRef(null)
+  store.generatedByText = shallowRef(null)
+  store.seen = reactive<Record<string, Record<string, string[]>>>({})
+  return {
+    pull: store.pull,
+    viewedOfAll: store.viewedOfAll,
+    generatedByText: store.generatedByText,
+    ticksIn: (key: string, path: string) => ({ ticked: store.seen[key]?.[path] ?? [], unticked: [] }),
+  }
+})
+vi.mock('@/stores/settings', () => ({ settings: { generated: [] } }))
+vi.mock('@/stores/view', async () => {
+  const { ref } = await import('vue')
+  const pullPart = ref('stack')
+  return {
+    pullPart,
+    showPull: (opened: { number: number }, part: string) => fake.opened.push({ number: opened.number, part }),
+  }
+})
+
+const { progress, readLayersAgain, stackOnScreen, stepLayer, viewedIn } = await import('@/stores/stack')
+
+const REPO = 'acme/web'
+
+function layer(position: number, extra: Partial<Layer> = {}): Layer {
+  return {
+    ref: { repo: REPO, number: 10 + position },
+    id: `P${position}`,
+    position,
+    title: '',
+    url: '',
+    state: 'open',
+    review: 'optional',
+    checks: 'success',
+    merge: 'clean',
+    additions: 1,
+    deletions: 0,
+    updatedAt: '2026-11-25T10:00:00Z',
+    base: `layer-${position - 1}`,
+    head: `layer-${position}`,
+    baseOid: `base${position}`,
+    headOid: `head${position}`,
+    ...extra,
+  }
+}
+
+const file = (path: string, viewedOnGitHub: ChangedFileSummary['viewedOnGitHub'] = 'UNVIEWED') => ({
+  path,
+  viewedOnGitHub,
+})
+
+/** Opens the pull request of the layer at `position` in a stack of these layers, and puts the stack on screen. */
+function showAt(position: number, layers: Layer[]) {
+  const stack: Stack = { number: 9, size: layers.length, base: 'main', layers }
+  store.pull.value = { ref: layers[position - 1].ref, stack }
+  stackOnScreen.value = true
+}
+
+/** As showAt(), once every layer's progress is read. */
+async function openAt(position: number, layers: Layer[]) {
+  showAt(position, layers)
+  await vi.waitFor(() => expect([...progress.value.values()]).not.toContain('reading'))
+}
+
+/** Opens the page of the layer at `position`, which reads its files as these. */
+async function openPage(position: number, layers: Layer[], files: ChangedFileSummary[]) {
+  const { id, ref, baseOid, headOid } = layers[position - 1]
+  const stack: Stack = { number: 9, size: layers.length, base: 'main', layers }
+  store.pull.value = { id, ref, baseOid, headOid, files, stack }
+  await nextTick()
+}
+
+/**
+ * The reader unticks layer 1's file on GitHub and opens that layer, in a stack of two, before a read of it held with
+ * `answer` comes back: then it does.
+ */
+async function openPageBefore(answer: () => void) {
+  fake.hold = null
+  fake.files.set('P1', [file('a.rb')])
+  await openPage(1, [layer(1), layer(2)], [file('a.rb')])
+  answer()
+  await new Promise((resolve) => setTimeout(resolve))
+}
+
+/** Takes the stack off screen, then puts it back. */
+async function backOnScreen() {
+  stackOnScreen.value = false
+  await nextTick()
+  stackOnScreen.value = true
+  await nextTick()
+}
+
+const progressOf = (position: number) => progress.value.get(position)
+
+// Each test reads as another token would, which finds nothing read before.
+beforeEach(async () => {
+  stackOnScreen.value = false
+  store.client.value = {}
+  await nextTick()
+  fake.files.clear()
+  fake.cut.clear()
+  fake.fileReads = []
+  fake.attributes.clear()
+  fake.versions.clear()
+  fake.versionReads = []
+  fake.opened = []
+  fake.hold = null
+  store.items.value = new Map()
+  for (const key of Object.keys(store.seen)) delete store.seen[key]
+  store.viewedOfAll.value = { n: 0, of: 0 }
+  store.generatedByText.value = null
+})
+
+describe("a stack's progress", () => {
+  it("counts another layer by GitHub's ticks, leaving out what its .gitattributes and GitHub call generated", async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED'), file('b.rb'), file('docs/api.md', 'VIEWED'), file('Gemfile.lock')])
+    fake.attributes.set('head1:.gitattributes', 'docs/** linguist-generated')
+    store.viewedOfAll.value = { n: 3, of: 7 }
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 1, of: 2 })
+    // The open layer counts as its files part does.
+    expect(progressOf(2)).toEqual({ n: 3, of: 7 })
+  })
+
+  it("counts what the reader ticked in Zimam by the files' versions, read only for those files", async () => {
+    fake.files.set('P1', [file('kept.rb'), file('pushed.rb'), file('untouched.rb')])
+    store.seen[subjectKey(layer(1).ref)] = { 'kept.rb': ['^>k1'], 'pushed.rb': ['^>p1'] }
+    fake.versions.set('head1:kept.rb', 'k1')
+    fake.versions.set('base1:kept.rb', 'k0')
+    fake.versions.set('head1:pushed.rb', 'p2')
+    fake.versions.set('base1:pushed.rb', 'p0')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 1, of: 3 })
+    expect(fake.versionReads.flat().toSorted()).toEqual([
+      'base1:kept.rb',
+      'base1:pushed.rb',
+      'head1:kept.rb',
+      'head1:pushed.rb',
+    ])
+  })
+
+  it('counts commit by commit ticks from the version at the base', async () => {
+    fake.files.set('P1', [file('a.rb')])
+    store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['a0>a1', 'a1>a2'] }
+    fake.versions.set('base1:a.rb', 'a0')
+    fake.versions.set('head1:a.rb', 'a2')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 1, of: 1 })
+  })
+
+  it("reads a file whose versions GitHub couldn't give by what's left: GitHub's tick, or ticks on the whole", async () => {
+    const lost = ['lost.rb', 'lostViewed.rb', 'whole.rb', 'commits.rb']
+    fake.files.set('P1', [file(lost[0]), file(lost[1], 'VIEWED'), file(lost[2]), file(lost[3])])
+    store.seen[subjectKey(layer(1).ref)] = Object.fromEntries(
+      lost.map((path) => [path, path === 'commits.rb' ? ['c0>c1'] : ['^>v1']]),
+    )
+    fake.versions.set('head1:whole.rb', 'v1')
+    fake.versions.set('head1:commits.rb', 'c1')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 2, of: 4 })
+  })
+
+  it('leaves out files only their texts mark as generated, once the reader opened their layer', async () => {
+    fake.files.set('P1', [file('a.rb'), file('schema.rb')])
+    store.generatedByText.value = { head: 'head1', paths: new Set(['schema.rb']) }
+    await nextTick()
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+  })
+
+  it("has none for a merged or closed layer, nor for one GitHub didn't list", async () => {
+    fake.files.set('P2', new Error('network'))
+    await openAt(3, [layer(1, { state: 'merged' }), layer(2), layer(3), layer(4, { state: 'closed' })])
+    expect([progressOf(1), progressOf(2), progressOf(4)]).toEqual([null, null, null])
+    expect(fake.fileReads).toEqual(['P2'])
+  })
+
+  it('has none for a layer of more files than GitHub listed, though all those it listed are viewed', async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    fake.cut.add('P1')
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toBeNull()
+  })
+
+  it("takes a layer's GitHub ticks from its own page, read after them", async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 1, of: 1 })
+    // The reader unticks the file on GitHub, then opens that layer, whose page reads it unticked.
+    await openPage(1, [layer(1), layer(2)], [file('a.rb')])
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+    expect(fake.fileReads.filter((id) => id === 'P1')).toHaveLength(1)
+  })
+
+  it('reads a layer GitHub failed to list again, once the stack is on screen again', async () => {
+    fake.files.set('P1', new Error('network'))
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toBeNull()
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    await backOnScreen()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it("keeps nothing a workspace's token read once another workspace opened", async () => {
+    const read = { resolve: () => {} }
+    fake.hold = new Promise<void>((resolve) => (read.resolve = resolve))
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    showAt(2, [layer(1), layer(2)])
+    await nextTick()
+    store.client.value = {}
+    await nextTick()
+    read.resolve()
+    await vi.waitFor(() => expect(fake.fileReads).toEqual(['P1']))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(progressOf(1)).toBe('reading')
+  })
+
+  it('keeps what texts marked generated at a head when its layer opens again and reads them anew', async () => {
+    fake.files.set('P1', [file('a.rb'), file('schema.rb')])
+    store.generatedByText.value = { head: 'head1', paths: new Set(['schema.rb']) }
+    await nextTick()
+    store.generatedByText.value = { head: 'head1', paths: new Set() }
+    await nextTick()
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+  })
+
+  it(".gitattributes GitHub couldn't give fails its layer's read, which is read again, as generated files would count", async () => {
+    fake.files.set('P1', [file('a.rb'), file('docs/api.md')])
+    fake.attributes.set('head1:.gitattributes', FAILED)
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toBeNull()
+    fake.attributes.set('head1:.gitattributes', 'docs/** linguist-generated')
+    await backOnScreen()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
+  })
+
+  it("asks again for versions GitHub couldn't give, once the stack is on screen again", async () => {
+    fake.files.set('P1', [file('a.rb')])
+    store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['^>a1'] }
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+    fake.versions.set('head1:a.rb', 'a1')
+    fake.versions.set('base1:a.rb', '')
+    await backOnScreen()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it("has none for the open layer when its page couldn't read its changes, and counts it while it does", async () => {
+    store.viewedOfAll.value = 'reading'
+    await nextTick()
+    store.pull.value = { ref: layer(1).ref, stack: { number: 9, size: 1, base: 'main', layers: [layer(1)] } }
+    expect(progressOf(1)).toBe('reading')
+    store.viewedOfAll.value = null
+    expect(progressOf(1)).toBeNull()
+  })
+
+  it('shows a failed read as failed until it is read again, and asks again only once the stack is on screen again', async () => {
+    fake.files.set('P1', [file('a.rb')])
+    store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['^>a1'] }
+    await openAt(2, [layer(1), layer(2)])
+    // The page read again doesn't ask again.
+    await openAt(2, [layer(1), layer(2)])
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fake.versionReads).toHaveLength(1)
+    fake.versions.set('head1:a.rb', 'a1')
+    fake.versions.set('base1:a.rb', '')
+    const shown: unknown[] = []
+    const stop = watch(
+      () => progressOf(1),
+      (now) => shown.push(now),
+      { flush: 'sync' },
+    )
+    await backOnScreen()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+    stop()
+    expect(shown).not.toContain('reading')
+  })
+
+  it("reads the other layers' ticks again as the reader asks for GitHub's news, keeping the old ones meanwhile", async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    await openAt(2, [layer(1), layer(2)])
+    fake.files.set('P1', [file('a.rb')])
+    readLayersAgain(Promise.resolve())
+    expect(progressOf(1)).toEqual({ n: 1, of: 1 })
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
+    expect(fake.fileReads).toEqual(['P1', 'P1'])
+
+    // Off screen, it waits for the stack to come back.
+    stackOnScreen.value = false
+    await nextTick()
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    readLayersAgain(Promise.resolve())
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fake.fileReads).toHaveLength(2)
+    stackOnScreen.value = true
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it("reads the other layers again once the page's own read is back, at the heads it brings", async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    await openAt(2, [layer(1), layer(2)])
+    const page = { resolve: () => {} }
+    readLayersAgain(new Promise<void>((resolve) => (page.resolve = resolve)))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fake.fileReads).toEqual(['P1'])
+    // The page comes back with the layer below pushed: it's read at its new head alone.
+    await openAt(2, [layer(1, { headOid: 'pushed' }), layer(2)])
+    page.resolve()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fake.fileReads).toEqual(['P1', 'P1'])
+  })
+
+  it("keeps the ticks a layer's own page brings over a read of them asked for before", async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    await openAt(2, [layer(1), layer(2)])
+    const slow = { resolve: () => {} }
+    fake.hold = new Promise<void>((resolve) => (slow.resolve = resolve))
+    readLayersAgain(Promise.resolve())
+    await vi.waitFor(() => expect(fake.fileReads).toEqual(['P1', 'P1']))
+    await openPageBefore(slow.resolve)
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+  })
+
+  it("drops the first read of a layer's ticks once its own page brings them, and reads the layer again", async () => {
+    const slow = { resolve: () => {} }
+    fake.hold = new Promise<void>((resolve) => (slow.resolve = resolve))
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    showAt(2, [layer(1), layer(2)])
+    await vi.waitFor(() => expect(fake.fileReads).toEqual(['P1']))
+    await openPageBefore(slow.resolve)
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+    expect(fake.fileReads.filter((id) => id === 'P1')).toHaveLength(2)
+  })
+
+  it("drops a read asked for again after one that failed once the layer's own page brings its ticks", async () => {
+    fake.files.set('P1', new Error('network'))
+    await openAt(2, [layer(1), layer(2)])
+    const slow = { resolve: () => {} }
+    fake.hold = new Promise<void>((resolve) => (slow.resolve = resolve))
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    await backOnScreen()
+    await vi.waitFor(() => expect(fake.fileReads).toEqual(['P1', 'P1']))
+    await openPageBefore(slow.resolve)
+    await openAt(2, [layer(1), layer(2)])
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
+    expect(fake.fileReads.filter((id) => id === 'P1')).toHaveLength(3)
+  })
+
+  it('keeps the newer ticks when a read asked for before them comes after', async () => {
+    const first = { resolve: () => {} }
+    fake.hold = new Promise<void>((resolve) => (first.resolve = resolve))
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    showAt(2, [layer(1), layer(2)])
+    await nextTick()
+    // The reader unticks it on GitHub and asks for the news before the first read comes back.
+    fake.hold = null
+    fake.files.set('P1', [file('a.rb')])
+    readLayersAgain(Promise.resolve())
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
+    first.resolve()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+  })
+
+  it('reads a layer once for its two ends, and again after a push to it or to the branch it goes into', async () => {
+    fake.files.set('P1', [file('a.rb')])
+    await openAt(2, [layer(1), layer(2)])
+    await openAt(2, [layer(1), layer(2)])
+    expect(fake.fileReads).toEqual(['P1'])
+    await openAt(2, [layer(1, { headOid: 'pushed' }), layer(2)])
+    await openAt(2, [layer(1, { headOid: 'pushed', baseOid: 'moved' }), layer(2)])
+    expect(fake.fileReads).toEqual(['P1', 'P1', 'P1'])
+  })
+})
+
+describe("the stack's whole progress", () => {
+  it('adds up the layers still to merge, once each is read, and has none while one failed', async () => {
+    fake.files.set('P2', [file('a.rb', 'VIEWED'), file('b.rb')])
+    store.viewedOfAll.value = { n: 1, of: 5 }
+    const layers = [layer(1, { state: 'merged' }), layer(2), layer(3)]
+    await openAt(3, layers)
+    expect(viewedIn(layers)).toEqual({ n: 2, of: 7 })
+    expect(viewedIn(layers.slice(0, 1))).toBeNull()
+
+    store.client.value = {}
+    await nextTick()
+    fake.files.set('P2', new Error('network'))
+    await openAt(3, layers)
+    expect(viewedIn(layers)).toBeNull()
+  })
+})
+
+describe('moving through a stack', () => {
+  it('opens the layer below or above on the part open, and does nothing past either end', () => {
+    store.pull.value = {
+      ref: layer(2).ref,
+      stack: { number: 9, size: 3, base: 'main', layers: [layer(1), layer(2), layer(3)] },
+    }
+    expect([stepLayer(-1), stepLayer(1)]).toEqual([true, true])
+    expect(fake.opened).toEqual([
+      { number: 11, part: 'stack' },
+      { number: 13, part: 'stack' },
+    ])
+    store.pull.value = { ref: layer(1).ref, stack: { number: 9, size: 1, base: 'main', layers: [layer(1)] } }
+    expect([stepLayer(-1), stepLayer(1)]).toEqual([false, false])
+  })
+})

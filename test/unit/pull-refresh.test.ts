@@ -5,10 +5,11 @@ import { triggerRef } from 'vue'
 import type { Changes, Heads } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
+import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
-import { filesState, pull, refreshPull, runs, shownFiles } from '@/stores/pull'
+import { filesState, generatedByText, pageParts, pull, refreshPull, runs, shownFiles, viewedOfAll } from '@/stores/pull'
 import { settings } from '@/stores/settings'
-import { openPull, pullScope } from '@/stores/view'
+import { openPull, pullPart, pullScope } from '@/stores/view'
 import type { Item, Repo } from '@/types'
 
 // GitHub as the pull request page reads it: the pull request, what it changed, and its files' texts.
@@ -112,6 +113,7 @@ function pullAt(head: string, extra: Partial<Pull> = {}): Pull {
     entries: [],
     threads: [],
     cut: false,
+    stack: null,
     ...extra,
   }
 }
@@ -218,6 +220,15 @@ const seenOf = () =>
 function listed(updatedAt: string, extra: Partial<Item> = {}) {
   items.value.set('P1', listItem(updatedAt, extra))
   triggerRef(items)
+}
+
+// What a sync brings of a stack of two: the list's copies of the open pull request, on top, and the layer below it.
+function listedBoth(extra: Partial<Item> = {}, updatedAt = '2026-11-25T10:00:00Z') {
+  items.value.set(
+    'P2',
+    listItem(updatedAt, { id: 'P2', number: 2, stack: { number: 9, position: 1, size: 2 }, ...extra }),
+  )
+  listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 2, size: 2 } })
 }
 
 function setSight(state: 'visible' | 'hidden') {
@@ -751,5 +762,191 @@ describe('reading the open pull request again', () => {
     await flushPromises()
     expect(github.pullReads).toBe(4)
     expect(pull.value?.checks).toBe('pending')
+  })
+})
+
+// A stack's layers, as many as `size`, as far as the page's keeping up with the list reads them.
+const layers = (size: number) => Array.from({ length: size }, (_, at) => ({ position: at + 1 }) as Layer)
+
+describe('a pull request in a stack', () => {
+  const stack = { number: 9, size: 2, base: 'main', layers: [] }
+
+  it("has the stack part only in a stack, and while its page is read, when the list's copy or the address says", async () => {
+    const again = async (read: Pull) => {
+      openPull.value = null
+      await flushPromises()
+      await opened(read)
+    }
+    await opened(pullAt('h1'))
+    expect(pageParts.value).not.toContain('stack')
+    await again(pullAt('h1', { stack }))
+    expect(pageParts.value).toContain('stack')
+
+    const slow = held()
+    github.pullHold = slow.promise
+    await again(pullAt('h1', { stack }))
+    expect(pull.value).toBeNull()
+    expect(pageParts.value).not.toContain('stack')
+    pullPart.value = 'stack'
+    expect(pageParts.value).toContain('stack')
+    pullPart.value = 'files'
+    listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 1, size: 2 } })
+    expect(pageParts.value).toContain('stack')
+    slow.open()
+    await flushPromises()
+    expect(pageParts.value).toContain('stack')
+  })
+
+  it('reads it again when the list hears of a layer put on its stack', async () => {
+    listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 1, size: 2 } })
+    // GitHub lists a layer fewer than it counts, as one the token can't read: the size is what's compared.
+    await opened(
+      pullAt('h1', { stack: { ...stack, size: 2, layers: layers(1) } }),
+      pullAt('h1', { stack: { ...stack, size: 3, layers: layers(2) } }),
+    )
+    expect(github.pullReads).toBe(1)
+    // A sync: the stack grew, though the pull request didn't change.
+    status.value.syncedAt = Date.now() + 60_000
+    listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 1, size: 3 } })
+    await flushPromises()
+    expect(github.pullReads).toBe(2)
+    expect(pull.value?.stack?.size).toBe(3)
+  })
+
+  // The open pull request, on top of a stack of two, and the layer below it, as the page and the list have them.
+  const below = (extra: Partial<Layer> = {}): Layer => ({
+    ref: { repo: REF.repo, number: 2 },
+    id: 'P2',
+    position: 1,
+    title: '',
+    url: '',
+    state: 'open',
+    review: 'optional',
+    checks: 'success',
+    merge: 'clean',
+    additions: 1,
+    deletions: 0,
+    updatedAt: '2026-11-25T10:00:00Z',
+    base: 'main',
+    head: 'below',
+    baseOid: 'b0',
+    headOid: 'b1',
+    ...extra,
+  })
+  const top: Layer = { ...below(), ref: REF, id: 'P1', position: 2, base: 'below', head: 'thing' }
+  const onTop = (extra: Partial<Layer> = {}) => pullAt('h1', { stack: { ...stack, layers: [below(extra), top] } })
+
+  it("reads it again when the list hears a layer's checks failed since, which merging it takes along", async () => {
+    listedBoth({ checks: 'success' })
+    await opened(onTop(), onTop({ checks: 'failure' }))
+    // A sync: the checks failed on the layer below, though nothing changed on this one.
+    status.value.syncedAt = Date.now() + 60_000
+    listedBoth({ checks: 'failure' })
+    await flushPromises()
+    expect(github.pullReads).toBe(2)
+    expect(pull.value?.stack?.layers[0].checks).toBe('failure')
+  })
+
+  it('reads it again when a layer changed since the page read it, as one merged', async () => {
+    listedBoth()
+    await opened(onTop(), onTop({ state: 'merged', checks: null, merge: null, updatedAt: '2026-11-25T10:05:00Z' }))
+    listedBoth({ state: 'merged', checks: null, merge: null }, '2026-11-25T10:05:00Z')
+    await flushPromises()
+    expect(github.pullReads).toBe(2)
+    expect(pull.value?.stack?.layers[0].state).toBe('merged')
+  })
+
+  it("doesn't read it again when only a layer's copy is behind the page, until the list has news of it", async () => {
+    // The list last heard the checks fail; they passed since, as the page reads.
+    listedBoth({ checks: 'failure' })
+    await opened(onTop(), onTop({ checks: 'failure' }))
+    status.value.syncedAt = Date.now() + 60_000
+    await flushPromises()
+    expect(github.pullReads).toBe(1)
+    // The list catches up with the page: nothing to read. Then the checks run again and fail.
+    listedBoth({ checks: 'success' })
+    await flushPromises()
+    listedBoth({ checks: 'failure' })
+    await flushPromises()
+    expect(github.pullReads).toBe(2)
+  })
+
+  it("doesn't read it again for a layer's copy behind the page, after reading itself for other news", async () => {
+    listedBoth({ checks: 'pending' })
+    await opened(onTop(), { ...onTop(), updatedAt: '2026-11-25T10:05:00Z' })
+    // News of this one: it changed since.
+    listed('2026-11-25T10:05:00Z', { stack: { number: 9, position: 2, size: 2 } })
+    await flushPromises()
+    expect(await syncsOverTime(3)).toEqual([2, 2, 2])
+  })
+
+  it("reads it again when a layer's checks fail in the list while the page is being read", async () => {
+    listedBoth({ checks: 'success' })
+    const page = held()
+    github.pullHold = page.promise
+    await opened(onTop(), onTop({ checks: 'failure' }))
+    listedBoth({ checks: 'failure' })
+    status.value.syncedAt = Date.now()
+    await flushPromises()
+    github.pullHold = null
+    page.open()
+    await flushPromises()
+    expect(github.pullReads).toBe(2)
+    expect(pull.value?.stack?.layers[0].checks).toBe('failure')
+  })
+
+  it('reads it a few times at most while GitHub lags behind the list, with a layer the list had no copy of then', async () => {
+    listed('2026-11-25T10:00:00Z', { checks: 'success', stack: { number: 9, position: 2, size: 2 } })
+    await opened(...Array.from({ length: 9 }, () => ({ ...onTop(), checks: 'success' as const })))
+    // The list hears the checks here failed, which GitHub's pull request doesn't say yet, and has the layer below now,
+    // as it last heard of it.
+    items.value.set(
+      'P2',
+      listItem('2026-11-25T10:00:00Z', {
+        id: 'P2',
+        number: 2,
+        checks: 'pending',
+        stack: { number: 9, position: 1, size: 2 },
+      }),
+    )
+    listed('2026-11-25T10:00:00Z', { checks: 'failure', stack: { number: 9, position: 2, size: 2 } })
+    await flushPromises()
+    expect(await syncsOverTime(6)).toEqual([3, 4, 4, 4, 4, 4])
+  })
+
+  it('reads it again for checks that run again, though a layer merged long ago keeps an old copy in the list', async () => {
+    // The layer below merged before this one was put on: its copy, not read since, has the stack smaller.
+    const merged = { state: 'merged', checks: null, merge: null } as const
+    listedBoth({ ...merged, stack: { number: 9, position: 1, size: 1 } })
+    const page = (checks: 'success' | 'pending') => ({ ...onTop(merged), checks })
+    await opened(...Array.from({ length: 4 }, () => page('success')), page('pending'))
+    listed('2026-11-25T10:00:00Z', { checks: 'pending', stack: { number: 9, position: 2, size: 2 } })
+    expect(await syncsOverTime(3)).toEqual([2, 3, 4])
+    // The list catches up with the page, then the checks run again.
+    listed('2026-11-25T10:00:00Z', { checks: 'success', stack: { number: 9, position: 2, size: 2 } })
+    await flushPromises()
+    listed('2026-11-25T10:00:00Z', { checks: 'pending', stack: { number: 9, position: 2, size: 2 } })
+    await flushPromises()
+    expect(await syncsOverTime(1)).toEqual([5])
+  })
+
+  it("says it couldn't count all its changes when they couldn't be read", async () => {
+    github.failing.add('h1')
+    await opened(pullAt('h1', { stack }))
+    expect(viewedOfAll.value).toBeNull()
+  })
+
+  it("says it couldn't count all its changes when GitHub listed only some", async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: [file('one.ts')], capped: true })
+    await opened(pullAt('h1', { stack, files: [{ path: 'one.ts', viewedOnGitHub: 'VIEWED' }] }))
+    expect(viewedOfAll.value).toBeNull()
+  })
+
+  it('counts all its changes as its stack does, without generated files, and tells those only their texts mark', async () => {
+    github.changes.set('h1', { mergeBase: 'base', files: ['gen.ts', 'one.ts', 'two.ts'].map(file), capped: false })
+    github.texts.set('h1:gen.ts', '// @generated\n')
+    await opened(pullAt('h1', { stack, files: [{ path: 'two.ts', viewedOnGitHub: 'VIEWED' }] }))
+    expect(viewedOfAll.value).toEqual({ n: 1, of: 2 })
+    expect(generatedByText.value).toEqual({ head: 'h1', paths: new Set(['gen.ts']) })
   })
 })

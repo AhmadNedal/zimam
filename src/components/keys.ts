@@ -36,6 +36,7 @@ export const SHORTCUTS = {
   back: { group: 'pull', keys: ['u'] },
   pulls: { group: 'pull', keys: ['J', 'K'] },
   commits: { group: 'pull', keys: ['[', ']'] },
+  layers: { group: 'pull', keys: ['{', '}'] },
   allChanges: { group: 'pull', keys: ['a'] },
   folders: { group: 'pull', keys: ['z', 'Z'] },
   changes: { group: 'diff', keys: ['j', 'k'] },
@@ -115,21 +116,69 @@ const SIGNS: Record<string, [string, string]> = {
   Period: ['.', '>'],
 }
 
+// Whether the layout's letters are Latin. A letter typed on a letter key says, as the reader types anywhere. A sign
+// there, as AZERTY's `,` on M, a letter of no script, as AltGr's µ, or a key held with Ctrl, ⌘, Alt or AltGr says
+// nothing. The browser says too where it can, at first and again as Shift goes down: the reader may have switched
+// layouts since without typing a letter, and Arabic's Shift and [, which types <, would miss its {. Its word counts
+// only once it changes, so a browser that doesn't hear of a switch can't undo what a letter said: a letter that tells
+// of a switch asks it too, for what it says then.
+let latin = true
+const isLatin = (letter: string) => /^\p{Script=Latin}$/u.test(letter)
+function learnLayout(event: KeyboardEvent) {
+  const { code, key } = event
+  if (key === 'Shift' && !event.repeat) askLayout()
+  if (modified(event) || event.getModifierState?.('AltGraph') || !/^Key[A-Z]$/.test(code)) return
+  if (!/^\p{L}$/u.test(key) || /^\p{Script=Common}$/u.test(key)) return
+  if (isLatin(key) !== latin) askLayout()
+  latin = isLatin(key)
+}
+type LayoutMap = { get: (code: string) => string | undefined }
+const keyboard = (globalThis.navigator as { keyboard?: { getLayoutMap?: () => Promise<LayoutMap> } } | undefined)
+  ?.keyboard
+let browserSaid: boolean | null = null
+function askLayout() {
+  keyboard
+    ?.getLayoutMap?.()
+    .then((map) => {
+      const said = isLatin(map.get('KeyJ') ?? 'j')
+      if (said !== browserSaid) latin = said
+      browserSaid = said
+    })
+    .catch(() => {})
+}
+askLayout()
+
 /**
- * The key's name. A Latin layout says what the key is, so `j` is wherever the layout puts it. Another layout says only
- * where it is, so `j` is the key a Latin layout puts there: an Arabic layout's ت.
+ * The Latin layout's key at the key's place: `j` for KeyJ, `{` for Shift and BracketLeft. Null for a key elsewhere, and
+ * for a digit's key with Shift, which types a sign that differs from layout to layout.
  */
-function nameOf(event: KeyboardEvent): string {
-  const { key, code, shiftKey } = event
-  if (key.length === 1 && key >= '!' && key <= '~') return key
+function placed({ code, shiftKey }: KeyboardEvent): string | null {
   if (/^Key[A-Z]$/.test(code)) return shiftKey ? code[3] : code[3].toLowerCase()
-  if (/^Digit\d$/.test(code)) return code[5]
-  if (code in SIGNS) return SIGNS[code][shiftKey ? 1 : 0]
-  return key
+  if (/^Digit\d$/.test(code)) return shiftKey ? null : code[5]
+  return code in SIGNS ? SIGNS[code][shiftKey ? 1 : 0] : null
+}
+
+/**
+ * The key's names, the first first. A Latin layout says what the key is, so `j` is wherever the layout puts it.
+ * Another layout says first where it is, so `j` is the key a Latin layout puts there, an Arabic layout's ت, and `{` is
+ * Arabic's Shift and `[`, which types `<`. Then what it types, for a Latin sign it puts on another key: Arabic's `/` on
+ * Shift and L.
+ */
+function namesOf(event: KeyboardEvent): string[] {
+  const { key } = event
+  const typed = key.length === 1 && key >= '!' && key <= '~' ? key : null
+  const place = placed(event)
+  if (latin) return [typed ?? place ?? key]
+  const names = [place, typed].filter((name) => name !== null)
+  return names.length ? [...new Set(names)] : [key]
 }
 
 /** Whether a key comes with Ctrl, ⌘ or Alt: then it's the browser's or the system's. Shift makes a capital. */
 export const modified = (event: KeyboardEvent) => event.ctrlKey || event.metaKey || event.altKey
+
+/** A click with the main button and no key held: Zimam answers it itself, where the browser answers any other. */
+export const plainClick = (event: MouseEvent) =>
+  event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
 
 /** Whether the page has no focus of its own: nothing, or the body. */
 export const nothingFocused = () => !document.activeElement || document.activeElement === document.body
@@ -163,6 +212,7 @@ const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable=
 const HOLDING = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
 
 addEventListener('keydown', (event) => {
+  learnLayout(event)
   if (event.defaultPrevented || event.isComposing || modified(event)) return
   if (nothingFocused() && SCROLLING.has(event.key)) return focusMain()
   const target = event.target instanceof Element ? event.target : null
@@ -174,14 +224,14 @@ addEventListener('keydown', (event) => {
     layer.level === 'focus'
       ? !!target && !!layer.root?.value?.contains(target)
       : !holder || inside(layer) || (layer.level === 'app' && hostsPart)
-  const name = nameOf(event)
   const asked = LEVELS.flatMap((level) => layers.filter((layer) => layer.level === level).toReversed())
-  for (const layer of asked) {
-    const handler = layer.keys.get(name)
-    if (!handler || !answers(layer) || handler(event) === false) continue
-    event.preventDefault()
-    return
-  }
+  for (const name of namesOf(event))
+    for (const layer of asked) {
+      const handler = layer.keys.get(name)
+      if (!handler || !answers(layer) || handler(event) === false) continue
+      event.preventDefault()
+      return
+    }
 })
 
 /** The step an arrow key takes through a list: one down or up, or to its start or end. Null for any other key. */

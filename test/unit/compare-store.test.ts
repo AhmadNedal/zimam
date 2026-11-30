@@ -119,6 +119,7 @@ function opened(base = 'main'): Pull {
     entries: [],
     threads: [],
     cut: false,
+    stack: null,
   }
 }
 

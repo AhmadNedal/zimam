@@ -6,9 +6,11 @@ import {
   fromQuery,
   NONE,
   parseSearch,
+  stackValue,
   toggleValue,
   toQuery,
   type Context,
+  type Filters,
 } from '@/lib/filters'
 import { noOne, type BranchItem, type Item, type Repo } from '@/types'
 
@@ -409,5 +411,41 @@ describe('the ready to merge order', () => {
     const items = [pr('older', { updatedAt: new Date(NOW - 2 * DAY).toISOString() }), pr('newer')]
     const sorted = applyFilters(items, { ...defaultFilters(), sort: 'ready' }, ctx).items
     expect(sorted.map((each) => each.id)).toEqual(['newer', 'older'])
+  })
+})
+
+const hours = (n: number) => new Date(NOW - n * 3_600_000).toISOString()
+
+describe('stacks', () => {
+  const layer = (id: string, position: number, updated: number, number = 465) =>
+    item(id, { kind: 'pr', stack: { number, position, size: 3 }, updatedAt: hours(updated) })
+  const items = [
+    item('fresh', { kind: 'pr', updatedAt: hours(1) }),
+    layer('top', 3, 9),
+    layer('bottom', 1, 2),
+    layer('middle', 2, 5),
+    item('older', { updatedAt: hours(4) }),
+    layer('other', 1, 3, 12),
+  ]
+  const ids = (picked: Partial<Filters>) =>
+    applyFilters(items, { ...defaultFilters(), ...picked }, ctx).items.map((each) => each.id)
+
+  it("narrows the list to a stack's pull requests, named with their repository", () => {
+    expect(ids({ stack: [stackValue('acme/web', 465)], sort: 'stack' })).toEqual(['bottom', 'middle', 'top'])
+    expect(ids({ stack: [stackValue('acme/old', 465)] })).toEqual([])
+    expect(toQuery({ ...defaultFilters(), stack: ['acme/web#465'] })).toBe('stack=acme%2Fweb%23465')
+    expect(fromQuery('stack=acme%2Fweb%23465').stack).toEqual(['acme/web#465'])
+  })
+
+  it('finds a stack typed by its number, with or without its repository', () => {
+    for (const q of ['stack:465', 'stack:#465', 'stack:web#465', 'stack:acme/web#465'])
+      expect(ids({ q }).toSorted()).toEqual(['bottom', 'middle', 'top'])
+    expect(ids({ q: 'stack:46' })).toEqual([])
+    expect(ids({ q: '-stack:465' })).toEqual(['fresh', 'other', 'older'])
+  })
+
+  it("keeps a stack's pull requests together, bottom first, where its latest updated one would be", () => {
+    expect(ids({ sort: 'stack' })).toEqual(['fresh', 'bottom', 'middle', 'top', 'other', 'older'])
+    expect(ids({ sort: 'updated' })).toEqual(['fresh', 'bottom', 'other', 'older', 'middle', 'top'])
   })
 })

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-// The pull request's title, what it merges where, its size without generated files, and who has to act next.
-// Once the diff scrolls past it, it folds to a thin row, and it comes back at the top of the diff.
+// The pull request's title, what it merges where, its size without generated files, and who has to act next. A layer of
+// a stack names the layer it goes into, which opens here. Once the diff scrolls past it, it folds to a thin row, and it
+// comes back at the top of the diff.
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { plainClick } from '@/components/keys'
 import { PULL_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
 import ChangeSize from '@/components/pull/ChangeSize.vue'
@@ -13,8 +15,9 @@ import StatePill from '@/components/pull/StatePill.vue'
 import StatusChips from '@/components/pull/StatusChips.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
 import { headLabel } from '@/lib/pull'
-import { formatNumber } from '@/locale'
+import { formatHash, formatNumber } from '@/locale'
 import { pull } from '@/stores/pull'
+import { layerBelow, showLayer } from '@/stores/stack'
 
 const { t } = useI18n()
 
@@ -22,6 +25,13 @@ const state = computed(() => pull.value?.state ?? 'open')
 const standing = computed(() => ({ look: PULL_LOOKS[state.value], text: t(`pull.states.${state.value}`) }))
 const head = computed(() => pull.value && headLabel(pull.value))
 const who = computed(() => (state.value === 'merged' ? pull.value?.mergedBy : pull.value?.post.author) ?? null)
+
+// The layer below opens here; with a key held, or the middle button, on GitHub.
+function openBelow(event: MouseEvent) {
+  if (!layerBelow.value || !plainClick(event)) return
+  event.preventDefault()
+  showLayer(layerBelow.value)
+}
 </script>
 
 <template>
@@ -42,6 +52,14 @@ const who = computed(() => (state.value === 'merged' ? pull.value?.mergedBy : pu
           </template>
           <template #n>{{ formatNumber(pull.commitCount) }}</template>
           <template #base
+            ><a
+              v-if="layerBelow"
+              :href="layerBelow.url"
+              class="me-1 rounded-sm font-mono text-[12px] text-primary focus-ring hover:underline"
+              dir="ltr"
+              :aria-label="t('pull.stack.under', { n: formatHash(layerBelow.ref.number) })"
+              @click="openBelow"
+              >#{{ layerBelow.ref.number }}</a
             ><code class="rounded-sm bg-elevated px-1.5 py-0.5 font-mono text-[12px] text-toned" dir="ltr">{{
               pull.base
             }}</code></template

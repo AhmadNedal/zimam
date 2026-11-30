@@ -13,14 +13,15 @@ import { useI18n } from 'vue-i18n'
 
 import { useArming } from '@/components/armed'
 import CheckRuns from '@/components/CheckRuns.vue'
-import { stepOf } from '@/components/keys'
+import { plainClick, stepOf } from '@/components/keys'
 import LabelTag from '@/components/LabelTag.vue'
-import { BRANCH_LOOK, CHECK_LOOKS, ISSUE_LOOKS, PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
+import { BRANCH_LOOK, CHECK_LOOKS, ISSUE_LOOKS, PULL_LOOKS, REVIEW_LOOKS, toldReview } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
+import StackChip from '@/components/StackChip.vue'
 import { pullState, stateOf } from '@/lib/queries'
-import { formatList, formatNumber, fullDate, relativeTime } from '@/locale'
+import { formatHash, formatList, formatNumber, fullDate, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { FRESH_MS, itemBranches, itemRef } from '@/stores/data'
+import { FRESH_MS, itemBranches, itemRef, stackOf, waitingOn } from '@/stores/data'
 import { settings } from '@/stores/settings'
 import { showCompare, showIssue, showPull } from '@/stores/view'
 import type { ListItem } from '@/types'
@@ -58,19 +59,16 @@ const stateText = computed(() =>
   conflicts.value ? t('item.conflicting', { state: state.value.text }) : state.value.text,
 )
 
-// A draft says so by its icon, and a review no branch rule asks for says nothing.
-const ROW_REVIEWS = ['approved', 'changes', 'required'] as const
-const review = computed(() => {
-  const value = props.item.review
-  return open.value && value && (ROW_REVIEWS as readonly string[]).includes(value)
-    ? (value as (typeof ROW_REVIEWS)[number])
-    : null
-})
+const review = computed(() => (open.value ? toldReview(props.item.review) : null))
 const diff = computed(() => (open.value && settings.show.size ? props.item.diff : null))
 const checksLabel = computed(() => t('checks.show', { state: t(`filters.checks.${props.item.checks}`) }))
 const CHECKS_BUTTON =
   'tap flex rounded-sm focus-ring transition-colors hover:text-highlighted focus-visible:outline-offset-2'
 const updated = computed(() => relativeTime(Date.parse(props.item.updatedAt), now.value))
+
+// A pull request in a stack says where. An open one waits on the open ones below it, which merge with it.
+const stack = computed(() => stackOf(props.item))
+const waitsOn = computed(() => (open.value ? waitingOn(props.item).map((layer) => formatHash(layer.number)) : []))
 
 const FACES = 3
 const faces = computed(() => props.item.assignees.slice(0, FACES))
@@ -84,7 +82,7 @@ const moreLabels = computed(() => props.item.labels.slice(LABELS).map((label) =>
 // its repository's default branch on the same kind of page. Clicked with a key held or the middle button, each opens
 // on GitHub in a new tab.
 function read(event: MouseEvent): boolean {
-  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false
+  if (!plainClick(event)) return false
   const branches = itemBranches(props.item)
   if (branches) {
     showCompare(branches)
@@ -168,6 +166,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
           ><span class="sr-only" dir="auto">{{ stateText }}: </span><template v-if="compact">{{ item.title }}</template
           ><bdi v-else>{{ item.title }}</bdi></a
         >
+        <StackChip v-if="stack && compact" :place="stack.place" :stack="stack.value" :tip="tip" />
         <template v-if="settings.show.labels">
           <LabelTag v-for="label in labels" :key="label.name" :label="label" class="shrink-0" />
           <component :is="tip" v-if="moreLabels.length" :text="formatList(moreLabels)">
@@ -183,8 +182,10 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
         <span class="font-mono text-xs text-toned" dir="ltr"
           >{{ repoName }}<span v-if="item.number !== null" class="text-muted">#{{ item.number }}</span></span
         >
+        <StackChip v-if="stack" :place="stack.place" :stack="stack.value" :tip="tip" />
+        <span v-if="waitsOn.length">{{ t('item.stack.waitsOn', { numbers: formatList(waitsOn) }) }}</span>
         <span v-if="archived">{{ t('item.archived') }}</span>
-        <!-- Out of the Tab order, like the faces: the row's stops are its title and its checks. -->
+        <!-- Out of the Tab order, like the faces: the row's stops are its title, its stack and its checks. -->
         <!-- A branch in the list is the reader's own, which needs no name. -->
         <i18n-t v-if="settings.show.author && item.author && !branch" keypath="item.by" tag="span" scope="global">
           <template #login>

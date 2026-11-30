@@ -10,7 +10,6 @@ import {
   parseCompareLink,
   parseComparePath,
   parsePullPath,
-  PULL_PARTS,
   parseRef,
   pullPath,
   pullUrl,
@@ -87,10 +86,6 @@ export const openOnGitHub = computed(() => {
 /** Its key, which changes only when another one opens. */
 export const openSubjectKey = computed(() => (openSubject.value ? subjectKey(openSubject.value) : null))
 export const pullPart = ref<PullPart>(startPull?.part ?? 'conversation')
-/** The parts the open page has beside its diff: a pull request's, or two branches compared, which have no conversation. */
-export const pageParts = computed<readonly PullPart[]>(() =>
-  openCompare.value ? PULL_PARTS.filter((part) => part !== 'conversation') : PULL_PARTS,
-)
 /** The commits the diff shows, as the address names them. Null for all the changes. */
 export const pullScope = ref<Run | null>(startPull?.run ?? null)
 

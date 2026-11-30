@@ -69,6 +69,11 @@ export const monthYear = (time: string | number) => months.value.format(new Date
 /** A number rounded to a short form: «1.2K». */
 export const compactNumber = (value: number) => compact.value.format(value)
 export const formatList = (values: string[]) => values.join(language.value.comma)
+/**
+ * An issue's, a pull request's or a stack's number in a sentence, `#12`, as GitHub writes it. It's kept whole in either
+ * direction: in an Arabic sentence, the sign would otherwise end up after the figures.
+ */
+export const formatHash = (number: number) => `\u2066#${number}\u2069`
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 86_400],
