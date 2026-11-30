@@ -13,7 +13,7 @@ import { CHECK_LOOKS, PULL_LOOKS, REVIEW_LOOKS, toldReview } from '@/components/
 import { MERGE_LOOKS } from '@/components/pull/looks'
 import { shownPart } from '@/components/pull/parts'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
-import { isOpen, mergeOf, type Blocker, type Layer } from '@/lib/stack'
+import { mergeOf, type Blocker, type Layer } from '@/lib/stack'
 import { formatHash, formatList, formatNumber } from '@/locale'
 import { openLayer, openStack, progress, readFailedAgain, readLayers, showLayer, viewedIn } from '@/stores/stack'
 
@@ -43,7 +43,7 @@ const numbers = (layers: Layer[]) => formatList(layers.map(number))
  */
 const merging = computed(() => {
   const merge = openStack.value && openLayer.value ? mergeOf(openStack.value, openLayer.value) : null
-  return merge && { ...merge, viewed: viewedIn(merge.layers), counted: merge.layers.filter(isOpen) }
+  return merge && { ...merge, viewed: viewedIn(merge.open) }
 })
 
 const BLOCKER_ICONS: Record<Blocker, string> = {
@@ -189,7 +189,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
             t('pull.stack.viewedIn', {
               n: formatNumber(merging.viewed.n),
               of: formatNumber(merging.viewed.of),
-              layers: numbers(merging.counted),
+              layers: numbers(merging.open),
             })
           }}
         </li>

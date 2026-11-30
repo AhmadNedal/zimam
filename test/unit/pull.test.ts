@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { readChanges } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
-import { readPull } from '@/lib/pull'
+import { readFileSummaries, readPull } from '@/lib/pull'
 
 const REF = { repo: 'acme/web', number: 1 }
 const pageOf = (nodes: unknown[], more: boolean) => ({
@@ -120,6 +120,26 @@ function changing(total: number, listed = Math.min(total, 3000), compared = fals
   const pull = { number: REF.number, changedFiles: total }
   return readChanges(gh, compared ? heads : { ...heads, pull }).then((read) => ({ ...read, asked }))
 }
+
+// A pull request of `pages` pages of 100 changed files, as its files alone are read.
+function filesIn(pages: number) {
+  let asked = 0
+  const page = () => {
+    asked++
+    const nodes = Array.from({ length: 100 }, (_, n) => ({ path: `f${asked}-${n}`, viewerViewedState: 'VIEWED' }))
+    return { node: { files: pageOf(nodes, asked < pages) } }
+  }
+  return { query: async () => page() } as unknown as GitHub
+}
+
+describe("reading a pull request's files alone", () => {
+  it('says whether it read them all, as far as its page reads them', async () => {
+    expect(await readFileSummaries(filesIn(10), 'P1')).toMatchObject({ whole: true })
+    const cut = await readFileSummaries(filesIn(11), 'P1')
+    expect(cut.files).toHaveLength(1000)
+    expect(cut.whole).toBe(false)
+  })
+})
 
 describe('reading what a pull request changed', () => {
   it('says GitHub may have left files out whenever its list is as long as it gives', async () => {

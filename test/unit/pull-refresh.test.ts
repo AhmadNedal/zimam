@@ -857,7 +857,8 @@ describe('a pull request in a stack', () => {
   })
 
   it("doesn't read it again when only a layer's copy is behind the page, until the list has news of it", async () => {
-    listedBoth({ checks: 'pending' })
+    // The list last heard the checks fail; they passed since, as the page reads.
+    listedBoth({ checks: 'failure' })
     await opened(onTop(), onTop({ checks: 'failure' }))
     status.value.syncedAt = Date.now() + 60_000
     await flushPromises()
@@ -868,6 +869,49 @@ describe('a pull request in a stack', () => {
     listedBoth({ checks: 'failure' })
     await flushPromises()
     expect(github.pullReads).toBe(2)
+  })
+
+  it("doesn't read it again for a layer's copy behind the page, after reading itself for other news", async () => {
+    listedBoth({ checks: 'pending' })
+    await opened(onTop(), { ...onTop(), updatedAt: '2026-11-25T10:05:00Z' })
+    // News of this one: it changed since.
+    listed('2026-11-25T10:05:00Z', { stack: { number: 9, position: 2, size: 2 } })
+    await flushPromises()
+    expect(await syncsOverTime(3)).toEqual([2, 2, 2])
+  })
+
+  it("reads it again when a layer's checks fail in the list while the page is being read", async () => {
+    listedBoth({ checks: 'success' })
+    const page = held()
+    github.pullHold = page.promise
+    await opened(onTop(), onTop({ checks: 'failure' }))
+    listedBoth({ checks: 'failure' })
+    status.value.syncedAt = Date.now()
+    await flushPromises()
+    github.pullHold = null
+    page.open()
+    await flushPromises()
+    expect(github.pullReads).toBe(2)
+    expect(pull.value?.stack?.layers[0].checks).toBe('failure')
+  })
+
+  it('reads it a few times at most while GitHub lags behind the list, with a layer the list had no copy of then', async () => {
+    listed('2026-11-25T10:00:00Z', { checks: 'success', stack: { number: 9, position: 2, size: 2 } })
+    await opened(...Array.from({ length: 9 }, () => ({ ...onTop(), checks: 'success' as const })))
+    // The list hears the checks here failed, which GitHub's pull request doesn't say yet, and has the layer below now,
+    // as it last heard of it.
+    items.value.set(
+      'P2',
+      listItem('2026-11-25T10:00:00Z', {
+        id: 'P2',
+        number: 2,
+        checks: 'pending',
+        stack: { number: 9, position: 1, size: 2 },
+      }),
+    )
+    listed('2026-11-25T10:00:00Z', { checks: 'failure', stack: { number: 9, position: 2, size: 2 } })
+    await flushPromises()
+    expect(await syncsOverTime(6)).toEqual([3, 4, 4, 4, 4, 4])
   })
 
   it('reads it again for checks that run again, though a layer merged long ago keeps an old copy in the list', async () => {

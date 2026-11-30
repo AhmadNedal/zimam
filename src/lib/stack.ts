@@ -126,11 +126,15 @@ export type Blocker = 'closed' | 'draft' | 'conflicts' | 'failing' | 'changes' |
  * along, which keeps them all from merging until it opens again or leaves the stack.
  */
 interface Merging {
-  /** The layer merged, the layers below it it takes along, bottom first, and those of them all with checks, and running. */
+  /**
+   * The layer merged, the layers below it it takes along, bottom first, and those of them all with checks, and running,
+   * and those open, whose files the reader reviews.
+   */
   layer: Layer
   below: Layer[]
   checked: Layer[]
   running: Layer[]
+  open: Layer[]
   layers: Layer[]
   blockers: { layer: Layer; blocker: Blocker }[]
   /** Passing, or still running on some. Null where no layer has checks, or where failing ones are blockers. */
@@ -151,6 +155,7 @@ export function mergeOf(stack: Stack, layer: Layer): Merging | null {
     below: layers.slice(0, -1),
     checked,
     running,
+    open: layers.filter(isOpen),
     layers,
     blockers: found,
     checks: running.length ? 'running' : blocked(['failing']) || !checked.length ? null : 'passing',

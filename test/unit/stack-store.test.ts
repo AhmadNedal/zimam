@@ -73,7 +73,7 @@ vi.mock('@/stores/view', async () => {
   }
 })
 
-const { progress, readFailedAgain, readLayers, stepLayer, viewedIn } = await import('@/stores/stack')
+const { progress, readFailedAgain, readLayers, readLayersAgain, stepLayer, viewedIn } = await import('@/stores/stack')
 
 const REPO = 'acme/web'
 
@@ -292,6 +292,17 @@ describe("a stack's progress", () => {
     readFailedAgain()
     expect(progressOf(1)).toEqual({ n: 0, of: 1 })
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it("reads the other layers' ticks again as the reader asks for GitHub's news, keeping the old ones meanwhile", async () => {
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    await openAt(2, [layer(1), layer(2)])
+    fake.files.set('P1', [file('a.rb')])
+    readLayersAgain()
+    expect(progressOf(1)).toEqual({ n: 1, of: 1 })
+    readLayers()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
+    expect(fake.fileReads).toEqual(['P1', 'P1'])
   })
 
   it('reads a layer once for its two ends, and again after a push to it or to the branch it goes into', async () => {

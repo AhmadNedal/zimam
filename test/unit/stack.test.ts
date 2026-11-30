@@ -89,6 +89,8 @@ describe('merging a layer', () => {
     const [, below, top] = closed.layers
     const merge = mergeOf(closed, top)!
     expect(at(merge.below)).toEqual([12])
+    // The reader reviews the open ones alone.
+    expect(at(merge.open)).toEqual([13])
     expect(merge.blockers.map(({ layer, blocker }) => `${layer.ref.number} ${blocker}`)).toEqual(['12 closed'])
     // Its checks no longer run, and its reviews can't say until it opens again.
     expect(merge).toMatchObject({ checked: [top], checks: 'passing', reviews: null })

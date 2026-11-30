@@ -1173,7 +1173,9 @@ const behindBy = computed(() => {
     return item.updatedAt > page.updatedAt || (item.state === 'open' && FIELDS.some(news))
   })
   if (!behind.length) return null
-  const said = behind.flatMap(({ item }) => [
+  // Every copy says what the page is behind, not only those behind now: one without a copy to count from is behind
+  // only after a sync, and a key that came and went with it would never run out of reads.
+  const said = copies.value.flatMap(({ item }) => [
     item.id,
     item.updatedAt,
     ...FIELDS.map((field) => LISTED[field].onList(item)),

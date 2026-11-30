@@ -23,7 +23,7 @@ it('asks the browser for the layout again as Shift goes down, for one switched t
   const calls: string[] = []
   mount(
     defineComponent(() => {
-      useKeys({ layers: [() => calls.push('down'), () => calls.push('up')] })
+      useKeys({ layers: [() => calls.push('down'), () => calls.push('up')], search: () => calls.push('search') })
       return () => null
     }),
     { attachTo: document.body },
@@ -34,5 +34,13 @@ it('asks the browser for the layout again as Shift goes down, for one switched t
   press({ key: 'Shift', code: 'ShiftLeft', shiftKey: true })
   await flushPromises()
   press({ key: '<', code: 'BracketLeft', shiftKey: true })
+  expect(calls).toEqual(['down'])
+
+  // A browser that didn't hear of a switch to German says Arabic still: the letter typed since says Latin, and Shift
+  // keeps it, so German's - where / is elsewhere stays a sign.
+  press({ key: 'j', code: 'KeyJ' })
+  press({ key: 'Shift', code: 'ShiftLeft', shiftKey: true })
+  await flushPromises()
+  press({ key: '-', code: 'Slash' })
   expect(calls).toEqual(['down'])
 })

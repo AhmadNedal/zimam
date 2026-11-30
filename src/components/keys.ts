@@ -119,7 +119,8 @@ const SIGNS: Record<string, [string, string]> = {
 // Whether the layout's letters are Latin. A letter typed on a letter key says, as the reader types anywhere. A sign
 // there, as AZERTY's `,` on M, a letter of no script, as AltGr's µ, or a key held with Ctrl, ⌘, Alt or AltGr says
 // nothing. The browser says too where it can, at first and again as Shift goes down: the reader may have switched
-// layouts since without typing a letter, and Arabic's Shift and [, which types <, would miss its {.
+// layouts since without typing a letter, and Arabic's Shift and [, which types <, would miss its {. Its word counts
+// again only once it changes, so a browser that doesn't hear of a switch can't undo what a letter said.
 let latin = true
 const isLatin = (letter: string) => /^\p{Script=Latin}$/u.test(letter)
 function learnLayout(event: KeyboardEvent) {
@@ -131,10 +132,15 @@ function learnLayout(event: KeyboardEvent) {
 type LayoutMap = { get: (code: string) => string | undefined }
 const keyboard = (globalThis.navigator as { keyboard?: { getLayoutMap?: () => Promise<LayoutMap> } } | undefined)
   ?.keyboard
+let browserSaid: boolean | null = null
 function askLayout() {
   keyboard
     ?.getLayoutMap?.()
-    .then((map) => (latin = isLatin(map.get('KeyJ') ?? 'j')))
+    .then((map) => {
+      const said = isLatin(map.get('KeyJ') ?? 'j')
+      if (said !== browserSaid) latin = said
+      browserSaid = said
+    })
     .catch(() => {})
 }
 askLayout()

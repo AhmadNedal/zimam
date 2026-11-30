@@ -76,13 +76,6 @@ describe("a pull request's row in a stack", () => {
     expect(words(stack[0])).toContain('1 of 4')
   })
 
-  it('waits on one closed below it too, which keeps it from merging until it opens again', () => {
-    const closed = [stack[0], layer(2, 'closed'), stack[2], stack[3]]
-    items.value = new Map(closed.map((item) => [item.id, item]))
-    expect(words(closed[3])).toContain('waits on #12, #13')
-    items.value = new Map(stack.map((item) => [item.id, item]))
-  })
-
   it('lists its whole stack, bottom first, when its place is clicked: merged layers, and in any repository', async () => {
     filters.q = 'something'
     const place = row(stack[2])

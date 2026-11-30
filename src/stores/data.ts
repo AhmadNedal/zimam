@@ -83,14 +83,14 @@ export function withStack(item: Item): Item[] {
 }
 
 /**
- * The pull requests below one in its stack that aren't merged, bottom first: they merge with it, so it waits on them,
- * and on one closed until it opens again.
+ * The open pull requests below one in its stack, bottom first: they merge with it, so it waits on them. A closed one
+ * isn't read again, so the list can't tell it's still in the stack: the page says so.
  */
 export function waitingOn(item: ListItem): Item[] {
   const value = stackValueOf(item)
   const position = item.stack?.position ?? 0
   return (value ? (stacks.value.get(value) ?? []) : []).filter(
-    (layer) => layer.state !== 'merged' && layer.stack!.position < position,
+    (layer) => layer.state === 'open' && layer.stack!.position < position,
   )
 }
 

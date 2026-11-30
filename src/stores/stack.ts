@@ -48,8 +48,8 @@ export function stepLayer(by: -1 | 1): boolean {
 // The open layer counts as its files part does. The others are read lightly, once the stack is on screen: their files
 // with GitHub's ticks, and their .gitattributes for which are generated. Where the reader ticked files in Zimam, those
 // files' versions at both ends are read too, as the ticks hold versions. A file only its text marks as generated counts
-// until its layer opens, which reads the texts, and the stack remembers it from then on. A layer's own page, read after,
-// brings its GitHub ticks as they are now.
+// until its layer opens, which reads the texts, and the stack remembers it from then on. GitHub's ticks are read again
+// as the reader asks for GitHub's news, and a layer's own page, read after, brings them as they are now.
 
 /** How many of a layer's files read viewed in all its changes, of how many, leaving generated ones out. */
 interface Progress {
@@ -102,6 +102,14 @@ export function readLayers() {
   if (!gh || !layers.length) return
   for (const layer of layers) filesAsked.add(filesKey(layer))
   void readFilesOf(gh, layers)
+}
+
+/**
+ * Reads the other layers' files again, with GitHub's ticks, as the reader asks for GitHub's news: once the stack is on
+ * screen, as the page read again brings it. What they showed stays until the answers come.
+ */
+export function readLayersAgain() {
+  filesAsked.clear()
 }
 
 /**
