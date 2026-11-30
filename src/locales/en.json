@@ -658,6 +658,7 @@
       "mergesWith": "Merging {n} merges {layers} with it, into {base}",
       "mergesAlone": "{n} merges into {base} on its own",
       "blockers": {
+        "closed": "{n} is closed",
         "draft": "{n} is a draft",
         "conflicts": "{n} conflicts with {base}",
         "failing": "{n} has failing checks",

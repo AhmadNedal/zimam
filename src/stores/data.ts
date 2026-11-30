@@ -76,12 +76,21 @@ export function stackOf(item: ListItem): { value: string; place: StackPlace } | 
   return { value, place: { ...item.stack, size } }
 }
 
-/** The open pull requests below one in its stack, bottom first: they merge with it, so it waits on them. */
+/** A listed pull request with the others of its stack the list holds, bottom first: alone, outside a stack. */
+export function withStack(item: Item): Item[] {
+  const value = stackValueOf(item)
+  return (value && stacks.value.get(value)) || [item]
+}
+
+/**
+ * The pull requests below one in its stack that aren't merged, bottom first: they merge with it, so it waits on them,
+ * and on one closed until it opens again.
+ */
 export function waitingOn(item: ListItem): Item[] {
   const value = stackValueOf(item)
   const position = item.stack?.position ?? 0
   return (value ? (stacks.value.get(value) ?? []) : []).filter(
-    (layer) => layer.state === 'open' && layer.stack!.position < position,
+    (layer) => layer.state !== 'merged' && layer.stack!.position < position,
   )
 }
 

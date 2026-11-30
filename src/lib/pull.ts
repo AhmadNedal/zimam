@@ -208,11 +208,18 @@ export interface ChangedFileSummary {
 
 const toFileSummary = (raw: Raw): ChangedFileSummary => ({ path: raw.path, viewedOnGitHub: raw.viewerViewedState })
 
-/** A pull request's changed files on their own, as far as its page reads them: a point for every 100. */
-export async function readFileSummaries(gh: GitHub, id: string): Promise<ChangedFileSummary[]> {
+/**
+ * A pull request's changed files on their own, as far as its page reads them, a point for every 100, and whether that
+ * was all of them.
+ */
+export async function readFileSummaries(
+  gh: GitHub,
+  id: string,
+): Promise<{ files: ChangedFileSummary[]; whole: boolean }> {
   const query = `query($id: ID!) { node(id: $id) { ... on PullRequest { ${page('files', false)} } } }`
   const first = (await gh.query<Raw>(query, { id })).node.files
-  return (await restOf(gh, id, 'files', first)).nodes.map(toFileSummary)
+  const { nodes, all } = await restOf(gh, id, 'files', first)
+  return { files: nodes.map(toFileSummary), whole: all }
 }
 
 export interface Pull {

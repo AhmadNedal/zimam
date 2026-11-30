@@ -20,6 +20,7 @@ function entry(number: number, position: number, extra: Partial<NonNullable<RawE
       reviewDecision: null,
       additions: 1,
       deletions: 0,
+      updatedAt: '2026-11-25T10:00:00Z',
       baseRefName: position === 1 ? 'main' : `layer-${position - 1}`,
       headRefName: `layer-${position}`,
       baseRefOid: `base${position}`,
@@ -77,6 +78,22 @@ describe('merging a layer', () => {
     expect(baseLayer(stack, third)?.ref.number).toBe(12)
     expect(baseLayer(stack, second)).toBeNull()
     expect(baseLayer(stack, first)).toBeNull()
+  })
+
+  it('takes a layer closed below it along, which keeps them all from merging', () => {
+    const closed = stackOf(
+      entry(11, 1, { state: 'MERGED' }),
+      entry(12, 2, { state: 'CLOSED', reviewDecision: 'REVIEW_REQUIRED' }),
+      entry(13, 3, { reviewDecision: 'APPROVED' }),
+    )
+    const [, below, top] = closed.layers
+    const merge = mergeOf(closed, top)!
+    expect(at(merge.below)).toEqual([12])
+    expect(merge.blockers.map(({ layer, blocker }) => `${layer.ref.number} ${blocker}`)).toEqual(['12 closed'])
+    // Its checks no longer run, and its reviews can't say until it opens again.
+    expect(merge).toMatchObject({ checked: [top], checks: 'passing', reviews: null })
+    expect(baseLayer(closed, top)).toBe(below)
+    expect(mergeOf(closed, below)).toBeNull()
   })
 
   it('says what keeps each layer from merging', () => {

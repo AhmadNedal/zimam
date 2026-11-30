@@ -658,6 +658,7 @@
       "mergesWith": "دمجُ {n} يدمج معه {layers} في {base}",
       "mergesAlone": "يُدمج {n} في {base} وحده",
       "blockers": {
+        "closed": "{n} مغلق",
         "draft": "{n} مسوّدة",
         "conflicts": "{n} يتعارض مع {base}",
         "failing": "فحوص {n} متعثّرة",

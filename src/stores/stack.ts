@@ -6,29 +6,19 @@ import { generatedRules } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
 import { readFileSummaries, type ChangedFileSummary } from '@/lib/pull'
 import { sameRef, subjectKey } from '@/lib/refs'
-import { baseLayer, ended, unmerged, type Layer } from '@/lib/stack'
+import { baseLayer, isOpen, type Layer } from '@/lib/stack'
 import { BASE, readTicked, type Reading } from '@/lib/ticks'
 
-import { client, items } from './data'
+import { client } from './data'
 import { generatedByText, pull, ticksIn, viewedOfAll } from './pull'
 import { settings } from './settings'
 import { pullPart, showPull } from './view'
 
 /**
- * The open pull request's stack. Its page was read when it opened, and the list hears sooner of a layer merged since,
- * which no longer merges with the others: that layer counts as merged. A closed one may open again, so the page waits
- * to read that itself.
+ * The open pull request's stack, as its page read it: the page reads itself again when the list hears news of any of
+ * its layers, as one merged or with checks that failed since.
  */
-export const openStack = computed(() => {
-  const stack = pull.value?.stack
-  if (!stack || !stack.layers.some(endedOnList)) return stack ?? null
-  return { ...stack, layers: stack.layers.map((layer) => endedOnList(layer) ?? layer) }
-})
-
-/** A layer still to merge on its page, as merged once the list has it so. */
-function endedOnList(layer: Layer): Layer | null {
-  return unmerged(layer) && items.value.get(layer.id)?.state === 'merged' ? ended(layer, 'merged') : null
-}
+export const openStack = computed(() => pull.value?.stack ?? null)
 
 /** The open pull request, as its stack lists it. */
 export const openLayer = computed(() => {
@@ -36,7 +26,7 @@ export const openLayer = computed(() => {
   return (open && openStack.value?.layers.find((layer) => sameRef(layer.ref, open.ref))) ?? null
 })
 
-/** The layer the open one goes into, while that one is still to merge. */
+/** The layer the open one goes into, while that one isn't merged. */
 export const layerBelow = computed(() =>
   openStack.value && openLayer.value ? baseLayer(openStack.value, openLayer.value) : null,
 )
@@ -58,7 +48,8 @@ export function stepLayer(by: -1 | 1): boolean {
 // The open layer counts as its files part does. The others are read lightly, once the stack is on screen: their files
 // with GitHub's ticks, and their .gitattributes for which are generated. Where the reader ticked files in Zimam, those
 // files' versions at both ends are read too, as the ticks hold versions. A file only its text marks as generated counts
-// until its layer opens, which reads the texts, and the stack remembers it from then on.
+// until its layer opens, which reads the texts, and the stack remembers it from then on. A layer's own page, read after,
+// brings its GitHub ticks as they are now.
 
 /** How many of a layer's files read viewed in all its changes, of how many, leaving generated ones out. */
 interface Progress {
@@ -66,13 +57,15 @@ interface Progress {
   of: number
 }
 
+/** A layer's files with GitHub's ticks, whether GitHub listed them all, and its .gitattributes. */
 interface LayerFiles {
   files: ChangedFileSummary[]
+  whole: boolean
   attributes: string | null
 }
 
-// A layer's files by its head: a push to it lists them again.
-const filesKey = (layer: Layer) => `${layer.id} ${layer.headOid}`
+// A layer's files by its two ends: a push to it, or to the branch it goes into, lists them again.
+const filesKey = (layer: Pick<Layer, 'id' | 'baseOid' | 'headOid'>) => `${layer.id} ${layer.baseOid} ${layer.headOid}`
 const layerFiles = shallowReactive(new Map<string, LayerFiles | 'failed'>())
 const filesAsked = new Set<string>()
 // Files' versions by `commit:path`, null where GitHub couldn't give one: what a commit holds never changes.
@@ -85,6 +78,12 @@ watch(generatedByText, (found) => {
   if (found) generatedAt.set(found.head, new Set([...(generatedAt.get(found.head) ?? []), ...found.paths]))
 })
 
+// A layer's own page brings its GitHub ticks as they are now.
+watch(pull, (shown) => {
+  const read = shown && layerFiles.get(filesKey(shown))
+  if (shown && read && read !== 'failed') layerFiles.set(filesKey(shown), { ...read, files: shown.files })
+})
+
 // What one token sees, GitHub's ticks above all, isn't another's.
 watch(client, () => {
   layerFiles.clear()
@@ -93,12 +92,12 @@ watch(client, () => {
   versionsAsked.clear()
 })
 
-/** Reads the files of the stack's other layers still to merge, those not read yet, while the stack is on screen. */
+/** Reads the files of the stack's other open layers, those not read yet, while the stack is on screen. */
 export function readLayers() {
   const gh = client.value
   const open = openLayer.value
   const layers = (openStack.value?.layers ?? []).filter(
-    (layer) => layer !== open && unmerged(layer) && !filesAsked.has(filesKey(layer)),
+    (layer) => layer !== open && isOpen(layer) && !filesAsked.has(filesKey(layer)),
   )
   if (!gh || !layers.length) return
   for (const layer of layers) filesAsked.add(filesKey(layer))
@@ -131,10 +130,10 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
       const key = filesKey(layer)
       let read: LayerFiles | 'failed'
       try {
-        const files = await readFileSummaries(gh, layer.id)
+        const { files, whole } = await readFileSummaries(gh, layer.id)
         const found = (await attributes)[index]
         if (found === undefined) throw new Error('No .gitattributes')
-        read = { files, attributes: found }
+        read = { files, whole, attributes: found }
       } catch {
         read = 'failed'
       }
@@ -193,13 +192,16 @@ function readingIn(layer: Layer, file: ChangedFileSummary): Reading | undefined 
   return readTicked(ticksIn(key, file.path), [], { state: onGitHub, head: to }, { from: BASE, to }, base ?? undefined)
 }
 
-/** A layer's progress: still being read, or null for a merged or closed one, or one GitHub didn't list. */
+/**
+ * A layer's progress: still being read, or null for a merged or closed one, or one GitHub didn't list whole, as one of
+ * more files than the stack reads.
+ */
 function progressOf(layer: Layer): Progress | 'reading' | null {
-  if (!unmerged(layer)) return null
+  if (!isOpen(layer)) return null
   if (layer === openLayer.value) return viewedOfAll.value
   const read = layerFiles.get(filesKey(layer))
   if (read === undefined) return 'reading'
-  if (read === 'failed') return null
+  if (read === 'failed' || !read.whole) return null
   const rules = generatedRules(read.attributes, settings.generated)
   const byText = generatedAt.get(layer.headOid)
   let n = 0
@@ -219,11 +221,11 @@ export const progress = computed(
   () => new Map((openStack.value?.layers ?? []).map((layer) => [layer.position, progressOf(layer)])),
 )
 
-/** How many files of these layers still to merge are viewed, of how many, once that's known of each of them. */
+/** How many files of these layers' open ones are viewed, of how many, once that's known of each of them. */
 export function viewedIn(layers: Layer[]): Progress | null {
   let n = 0
   let of = 0
-  for (const layer of layers.filter(unmerged)) {
+  for (const layer of layers.filter(isOpen)) {
     const found = progress.value.get(layer.position)
     if (!found || found === 'reading') return null
     n += found.n

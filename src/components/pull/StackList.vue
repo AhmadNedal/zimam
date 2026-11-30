@@ -13,7 +13,7 @@ import { CHECK_LOOKS, PULL_LOOKS, REVIEW_LOOKS, toldReview } from '@/components/
 import { MERGE_LOOKS } from '@/components/pull/looks'
 import { shownPart } from '@/components/pull/parts'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
-import { mergeOf, type Blocker, type Layer } from '@/lib/stack'
+import { isOpen, mergeOf, type Blocker, type Layer } from '@/lib/stack'
 import { formatHash, formatList, formatNumber } from '@/locale'
 import { openLayer, openStack, progress, readFailedAgain, readLayers, showLayer, viewedIn } from '@/stores/stack'
 
@@ -26,7 +26,7 @@ watch(shown, (now) => now && readFailedAgain(), { immediate: true })
 watch(openStack, () => shown.value && readLayers())
 
 // The layers from the top down, each with its review where it says something, and how much of it the reader viewed:
-// still being read, or none to show for one merged, closed or GitHub didn't list.
+// still being read, or none to show for one merged or closed, or one GitHub didn't list whole.
 const rows = computed(() =>
   (openStack.value?.layers ?? []).toReversed().map((layer) => ({
     layer,
@@ -37,13 +37,17 @@ const rows = computed(() =>
 const number = (layer: Layer) => formatHash(layer.ref.number)
 const numbers = (layers: Layer[]) => formatList(layers.map(number))
 
-/** What merging the open layer merges, and what stands in its way, for the box under the layers. */
+/**
+ * What merging the open layer merges, and what stands in its way, for the box under the layers, with how much of the
+ * open ones among them the reader viewed.
+ */
 const merging = computed(() => {
   const merge = openStack.value && openLayer.value ? mergeOf(openStack.value, openLayer.value) : null
-  return merge && { ...merge, viewed: viewedIn(merge.layers) }
+  return merge && { ...merge, viewed: viewedIn(merge.layers), counted: merge.layers.filter(isOpen) }
 })
 
 const BLOCKER_ICONS: Record<Blocker, string> = {
+  closed: PULL_LOOKS.closed.icon,
   draft: PULL_LOOKS.draft.icon,
   conflicts: MERGE_LOOKS.conflicts.icon,
   failing: CHECK_LOOKS.failure.icon,
@@ -185,7 +189,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
             t('pull.stack.viewedIn', {
               n: formatNumber(merging.viewed.n),
               of: formatNumber(merging.viewed.of),
-              layers: numbers(merging.layers),
+              layers: numbers(merging.counted),
             })
           }}
         </li>
