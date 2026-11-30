@@ -60,9 +60,9 @@ type RuleFiles = Pick<AreaRule, 'repo' | 'pattern'>
 const sameFiles = (a: RuleFiles, b: RuleFiles) => sameRepo(a.repo, b.repo) && a.pattern === b.pattern
 
 /**
- * Puts a rule in place of the reader's rule for the same files, where that one stands, as the last one that matches
- * decides; or last, `at` a place, for new files. Without a rule, drops the one there. Gives back what undoes this
- * change alone, whatever changed since.
+ * Puts a rule in place of the reader's rule for the same files, where that one stands, as the last decides between
+ * rules as narrow; or last, `at` a place, for new files. Without a rule, drops the one there. Gives back what undoes
+ * this change alone, whatever changed since.
  */
 function putRule(files: RuleFiles, rule: AreaRule | null, at?: number): () => void {
   const rules = [...settings.areas]

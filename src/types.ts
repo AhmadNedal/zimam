@@ -98,7 +98,7 @@ export const AREAS = [
 ] as const
 export type Area = (typeof AREAS)[number]
 
-/** A rule the reader set for a repository's files, in Settings: the last one that matches a file decides. */
+/** A rule the reader set for a repository's files, in Settings: of those that cover a file, the narrowest decides. */
 export interface AreaRule {
   repo: string
   pattern: string

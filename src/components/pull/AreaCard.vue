@@ -10,7 +10,7 @@ import { useI18n } from 'vue-i18n'
 
 import { areaName, onTag, placeName, reasonOf } from '@/components/pull/areas'
 import { areaColor } from '@/components/pull/looks'
-import { covers, patternName, ruleFor } from '@/lib/areas'
+import { covers, narrowness, patternName, ruleFor, type Reason } from '@/lib/areas'
 import { formatNumber, formatPath } from '@/locale'
 import { areaCard, countAs, dropRule } from '@/stores/areas'
 import { listedFiles, subject } from '@/stores/pull'
@@ -50,10 +50,12 @@ async function choose() {
 }
 
 const pattern = computed(() => (file.value ? ruleFor(file.value.path) : ''))
-// Generated files stay out of the areas, whatever a rule says.
+// A narrower rule keeps its files, and generated files stay out of the areas, whatever a rule says.
 const here = computed(() => {
   const covered = covers(pattern.value)
-  return listedFiles.value.filter((each) => !each.generated && covered(each.path)).length
+  const keeps = (why: Reason | undefined) =>
+    why?.by === 'rule' && narrowness(why.rule.pattern) > narrowness(pattern.value)
+  return listedFiles.value.filter((each) => !each.generated && covered(each.path) && !keeps(each.place?.why)).length
 })
 const others = computed(() => AREAS.filter((area) => area !== placed.value?.area))
 const lines = computed(() => (file.value ? file.value.additions + file.value.deletions : 0))

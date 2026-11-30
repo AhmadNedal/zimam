@@ -40,7 +40,7 @@ type Framework = (typeof FRAMEWORKS)[number]
  * Why a file is in its area, for the reader to judge it by. `where` names what a rule matched: a folder, with its
  * slash, or the kind of file, as `*.tsx`.
  */
-type Reason =
+export type Reason =
   | { by: 'rule'; rule: AreaRule }
   | { by: 'attribute'; attribute: string }
   | { by: 'generated' }
@@ -93,10 +93,19 @@ export function covers(pattern: string): (path: string) => boolean {
 }
 
 /**
- * How narrow a rule's pattern is: by the folders it names, deeper narrower, and a file alone narrower than a folder.
- * Of the rules that cover a file, the narrowest decides, as counting a folder is about that folder.
+ * How narrow a rule's pattern is: by the folders it names before any sign that matches more, deeper narrower, and a
+ * file alone narrower than its folder. A pattern that matches at any depth is the broadest. Of the rules that cover a
+ * file, the narrowest decides, as counting a folder is about that folder.
  */
-const narrowness = (pattern: string) => pattern.split('/').length + (pattern.endsWith('**') ? 0 : 1)
+export function narrowness(pattern: string) {
+  const glob = pattern.trim()
+  if (!glob.slice(0, -1).includes('/')) return 0
+  const parts = glob.replace(/^\//, '').split('/')
+  const folder = parts.at(-1) === '' || parts.at(-1) === '**'
+  if (folder) parts.pop()
+  const wild = parts.findIndex((part) => /(^|[^\\])[*?[{]/.test(part))
+  return wild < 0 ? 2 * parts.length + (folder ? 0 : 1) : 2 * wild
+}
 
 const rx = (...parts: string[]) => new RegExp(parts.join('|'))
 

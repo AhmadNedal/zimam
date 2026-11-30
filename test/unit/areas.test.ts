@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { areaReader, covers, foldersAround, frameworksOf, needsFolders, ruleFor, type Folder } from '@/lib/areas'
+import {
+  areaReader,
+  covers,
+  foldersAround,
+  frameworksOf,
+  narrowness,
+  needsFolders,
+  ruleFor,
+  type Folder,
+} from '@/lib/areas'
 import type { AreaRule } from '@/types'
 
 const folder = (files: string[], manifests: Record<string, string> = {}, folders: string[] = []): Folder => ({
@@ -193,7 +202,21 @@ describe('a project’s frameworks', () => {
   })
 })
 
+// A rule of the reader's for acme/web.
+const rule = (pattern: string, area: AreaRule['area']) => ({ repo: 'acme/web', pattern, area })
+
 describe('a rule for a file', () => {
+  it('decides over broader ones, written by hand too', () => {
+    // As narrow: the last decides, with or without a leading slash.
+    expect(reader({}, [rule('/src/**', 'frontend'), rule('src/**', 'backend')])('src/x.ts').area).toBe('backend')
+    // A pattern's folders count up to a sign that matches more, and one that matches at any depth is the broadest.
+    expect(reader({}, [rule('src/lib/**', 'tests'), rule('src/**/*.ts', 'code')])('src/lib/a.ts').area).toBe('tests')
+    expect(reader({}, [rule('src/**', 'tests'), rule('**/*.ts', 'code')])('src/a.ts').area).toBe('tests')
+    expect(reader({}, [rule('/README.md', 'config'), rule('**', 'code')])('README.md').area).toBe('config')
+    expect(reader({}, [rule('docs/**', 'docs'), rule('src/', 'code')])('docs/src/x.ts').area).toBe('docs')
+    expect(narrowness('app/blog/\\[slug\\]/**')).toBe(narrowness('app/blog/slug/**'))
+  })
+
   it('covers the folder it’s in and what’s under it, or a file at the root alone', () => {
     expect(ruleFor('apps/web/pages/api/me.ts')).toBe('apps/web/pages/api/**')
     expect(ruleFor('README.md')).toBe('/README.md')
