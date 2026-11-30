@@ -71,7 +71,7 @@ vi.mock('@/stores/view', async () => {
   }
 })
 
-const { openStack, progress, readLayers, stepLayer, viewedIn } = await import('@/stores/stack')
+const { openStack, progress, readFailedAgain, readLayers, stepLayer, viewedIn } = await import('@/stores/stack')
 
 const REPO = 'acme/web'
 
@@ -197,7 +197,7 @@ describe("a stack's progress", () => {
     await openAt(2, [layer(1), layer(2)])
     expect(progressOf(1)).toBeNull()
     fake.files.set('P1', [file('a.rb', 'VIEWED')])
-    readLayers()
+    readFailedAgain()
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
   })
 
@@ -231,7 +231,7 @@ describe("a stack's progress", () => {
     await openAt(2, [layer(1), layer(2)])
     expect(progressOf(1)).toBeNull()
     fake.attributes.set('head1:.gitattributes', 'docs/** linguist-generated')
-    readLayers()
+    readFailedAgain()
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
   })
 
@@ -242,7 +242,30 @@ describe("a stack's progress", () => {
     expect(progressOf(1)).toEqual({ n: 0, of: 1 })
     fake.versions.set('head1:a.rb', 'a1')
     fake.versions.set('base1:a.rb', '')
+    readFailedAgain()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it("has none for the open layer when its page couldn't read its changes, and counts it while it does", async () => {
+    store.viewedOfAll.value = 'reading'
+    await nextTick()
+    store.pull.value = { ref: layer(1).ref, stack: { number: 9, size: 1, base: 'main', layers: [layer(1)] } }
+    expect(progressOf(1)).toBe('reading')
+    store.viewedOfAll.value = null
+    expect(progressOf(1)).toBeNull()
+  })
+
+  it('shows a failed read as failed until it is read again, and asks again only once the stack is on screen again', async () => {
+    fake.files.set('P1', [file('a.rb')])
+    store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['^>a1'] }
+    await openAt(2, [layer(1), layer(2)])
     readLayers()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fake.versionReads).toHaveLength(1)
+    fake.versions.set('head1:a.rb', 'a1')
+    fake.versions.set('base1:a.rb', '')
+    readFailedAgain()
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
   })
 

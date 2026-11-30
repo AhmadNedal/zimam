@@ -82,11 +82,23 @@ describe('useKeys', () => {
     press({ key: ',', code: 'KeyM' })
     press({ key: '?', code: 'KeyM', shiftKey: true })
     press({ key: '&', code: 'Digit1' })
-    // German types @ with AltGr, and - where / is; Turkish types ı on I.
+    // German types @ with AltGr, µ with AltGr on Linux, which holds no Ctrl or Alt, and - where / is; Turkish types ı on I.
     press({ key: '@', code: 'KeyQ', ctrlKey: true, altKey: true })
     press({ key: 'ı', code: 'KeyI' })
+    press({ key: 'µ', code: 'KeyM' })
     press({ key: '-', code: 'Slash' })
     expect(calls).toEqual(['settings', 'help'])
+  })
+
+  it("goes by what a digit's key types with Shift, whatever the layout", () => {
+    const calls: string[] = []
+    answering({ views: () => calls.push('view'), help: () => calls.push('help') })
+    // Russian types ? with Shift and 7, and Cyrillic letters.
+    press({ key: 'о', code: 'KeyJ' })
+    press({ key: '?', code: 'Digit7', shiftKey: true })
+    press({ key: '!', code: 'Digit1', shiftKey: true })
+    press({ key: '7', code: 'Digit7' })
+    expect(calls).toEqual(['help', 'view'])
   })
 
   it('takes a key from another layout by where it is: ت is j, ؟ is ?', () => {

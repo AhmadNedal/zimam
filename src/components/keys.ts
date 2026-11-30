@@ -116,13 +116,15 @@ const SIGNS: Record<string, [string, string]> = {
   Period: ['.', '>'],
 }
 
-// Whether the layout's letters are Latin. A letter typed on a letter key says, as the reader types anywhere; a sign
-// there, as AZERTY's `,` on M, or a key held with Ctrl, ⌘ or Alt, says nothing. Before a letter, the browser says where
-// it can.
+// Whether the layout's letters are Latin. A letter typed on a letter key says, as the reader types anywhere. A sign
+// there, as AZERTY's `,` on M, a letter of no script, as AltGr's µ, or a key held with Ctrl, ⌘, Alt or AltGr says
+// nothing. Before a letter, the browser says where it can.
 let latin = true
 const isLatin = (letter: string) => /^\p{Script=Latin}$/u.test(letter)
 function learnLayout(event: KeyboardEvent) {
-  if (!modified(event) && /^Key[A-Z]$/.test(event.code) && /^\p{L}$/u.test(event.key)) latin = isLatin(event.key)
+  const { code, key } = event
+  if (modified(event) || event.getModifierState?.('AltGraph') || !/^Key[A-Z]$/.test(code)) return
+  if (/^\p{L}$/u.test(key) && !/^\p{Script=Common}$/u.test(key)) latin = isLatin(key)
 }
 type LayoutMap = { get: (code: string) => string | undefined }
 const keyboard = (globalThis.navigator as { keyboard?: { getLayoutMap?: () => Promise<LayoutMap> } } | undefined)
@@ -132,10 +134,13 @@ keyboard
   .then((map) => (latin = isLatin(map.get('KeyJ') ?? 'j')))
   .catch(() => {})
 
-/** The Latin layout's key at the key's place: `j` for KeyJ, `{` for Shift and BracketLeft. Null for a key elsewhere. */
+/**
+ * The Latin layout's key at the key's place: `j` for KeyJ, `{` for Shift and BracketLeft. Null for a key elsewhere, and
+ * for a digit's key with Shift, which types a sign that differs from layout to layout.
+ */
 function placed({ code, shiftKey }: KeyboardEvent): string | null {
   if (/^Key[A-Z]$/.test(code)) return shiftKey ? code[3] : code[3].toLowerCase()
-  if (/^Digit\d$/.test(code)) return code[5]
+  if (/^Digit\d$/.test(code)) return shiftKey ? null : code[5]
   return code in SIGNS ? SIGNS[code][shiftKey ? 1 : 0] : null
 }
 

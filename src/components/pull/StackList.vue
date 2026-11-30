@@ -15,18 +15,15 @@ import { shownPart } from '@/components/pull/parts'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
 import { mergeOf, type Blocker, type Layer } from '@/lib/stack'
 import { formatHash, formatList, formatNumber } from '@/locale'
-import { openLayer, openStack, progress, readLayers, showLayer, viewedIn } from '@/stores/stack'
+import { openLayer, openStack, progress, readFailedAgain, readLayers, showLayer, viewedIn } from '@/stores/stack'
 
 const { t } = useI18n()
 
-// The other layers' files are read once the stack is on screen, and again for layers new to it.
-watch(
-  [() => shownPart.value === 'stack', openStack],
-  ([shown]) => {
-    if (shown) readLayers()
-  },
-  { immediate: true },
-)
+// The other layers' files are read once the stack is on screen, what failed again each time it comes on screen, and
+// layers new to it as they come.
+const shown = computed(() => shownPart.value === 'stack')
+watch(shown, (now) => now && readFailedAgain(), { immediate: true })
+watch(openStack, () => shown.value && readLayers())
 
 // The layers from the top down, each with its review where it says something, and how much of it the reader viewed:
 // still being read, or none to show for one merged, closed or GitHub didn't list.

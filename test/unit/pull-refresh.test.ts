@@ -804,6 +804,12 @@ describe('a pull request in a stack', () => {
     expect(pull.value?.stack?.size).toBe(3)
   })
 
+  it("says it couldn't count all its changes when they couldn't be read", async () => {
+    github.failing.add('h1')
+    await opened(pullAt('h1', { stack }))
+    expect(viewedOfAll.value).toBeNull()
+  })
+
   it('counts all its changes as its stack does, without generated files, and tells those only their texts mark', async () => {
     github.changes.set('h1', { mergeBase: 'base', files: ['gen.ts', 'one.ts', 'two.ts'].map(file), capped: false })
     github.texts.set('h1:gen.ts', '// @generated\n')

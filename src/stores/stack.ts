@@ -93,25 +93,27 @@ watch(client, () => {
   versionsAsked.clear()
 })
 
-/**
- * Reads the files of the stack's other layers still to merge, those not read yet, once the stack is on screen. What
- * GitHub failed to give before is asked for again.
- */
+/** Reads the files of the stack's other layers still to merge, those not read yet, while the stack is on screen. */
 export function readLayers() {
   const gh = client.value
   const open = openLayer.value
   const layers = (openStack.value?.layers ?? []).filter(
     (layer) => layer !== open && unmerged(layer) && !filesAsked.has(filesKey(layer)),
   )
-  for (const [at, version] of versions)
-    if (version === null) {
-      versions.delete(at)
-      versionsAsked.delete(at)
-    }
-  if (gh) void readVersionsOf(gh, versionsWanted.value)
   if (!gh || !layers.length) return
   for (const layer of layers) filesAsked.add(filesKey(layer))
   void readFilesOf(gh, layers)
+}
+
+/**
+ * Asks again for what GitHub failed to give, as the stack comes on screen: layers' files and files' versions. What
+ * failed shows as it did until a new answer comes.
+ */
+export function readFailedAgain() {
+  for (const [key, read] of layerFiles) if (read === 'failed') filesAsked.delete(key)
+  for (const [at, version] of versions) if (version === null) versionsAsked.delete(at)
+  readLayers()
+  if (client.value) void readVersionsOf(client.value, versionsWanted.value)
 }
 
 async function readFilesOf(gh: GitHub, layers: Layer[]) {
@@ -136,9 +138,7 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
       } catch {
         read = 'failed'
       }
-      if (client.value !== gh) return
-      layerFiles.set(key, read)
-      if (read === 'failed') filesAsked.delete(key)
+      if (client.value === gh) layerFiles.set(key, read)
     }),
   )
 }
@@ -159,7 +159,7 @@ watch(versionsWanted, (wanted) => {
   if (client.value) void readVersionsOf(client.value, wanted)
 })
 
-/** Reads the versions not asked for yet. One GitHub couldn't give is null until readLayers() asks for it again. */
+/** Reads the versions not asked for yet. One GitHub couldn't give is null until readFailedAgain() asks again. */
 async function readVersionsOf(gh: GitHub, wanted: string[]) {
   const repo = pull.value?.ref.repo
   const fresh = wanted.filter((at) => !versionsAsked.has(at))
@@ -196,7 +196,7 @@ function readingIn(layer: Layer, file: ChangedFileSummary): Reading | undefined 
 /** A layer's progress: still being read, or null for a merged or closed one, or one GitHub didn't list. */
 function progressOf(layer: Layer): Progress | 'reading' | null {
   if (!unmerged(layer)) return null
-  if (layer === openLayer.value) return viewedOfAll.value ?? 'reading'
+  if (layer === openLayer.value) return viewedOfAll.value
   const read = layerFiles.get(filesKey(layer))
   if (read === undefined) return 'reading'
   if (read === 'failed') return null

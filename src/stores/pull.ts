@@ -972,11 +972,12 @@ export const allViewed = (found: PullFile[]) => allOf(found, viewedState)
 
 /**
  * How many of the pull request's files read viewed in all its changes, of how many, leaving generated ones out, as a
- * stack counts each of its layers: null until they're read.
+ * stack counts each of its layers: still being read, or null where they couldn't be.
  */
 export const viewedOfAll = computed(() => {
   const found = wholeRead.value
-  if (!Array.isArray(found)) return null
+  if (!found) return 'reading'
+  if (found === 'failed') return null
   const counted = found.filter((file) => !file.generated)
   return { n: counted.filter((file) => readingOf(file, null) === 'viewed').length, of: counted.length }
 })
