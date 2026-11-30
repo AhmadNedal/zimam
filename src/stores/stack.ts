@@ -1,5 +1,5 @@
 // The stack the open pull request is in: its layers, how much of each the reader viewed, and moving between them.
-import { computed, shallowReactive, watch } from 'vue'
+import { computed, ref, shallowReactive, watch } from 'vue'
 
 import { blobAt, readTexts, readVersions } from '@/lib/changes'
 import { generatedRules } from '@/lib/generated'
@@ -68,6 +68,8 @@ interface LayerFiles {
 const filesKey = (layer: Pick<Layer, 'id' | 'baseOid' | 'headOid'>) => `${layer.id} ${layer.baseOid} ${layer.headOid}`
 const layerFiles = shallowReactive(new Map<string, LayerFiles | 'failed'>())
 const filesAsked = new Set<string>()
+// The last read asked for of each layer's files: an answer to one asked for before it is old.
+const filesReads = new Map<string, object>()
 // Files' versions by `commit:path`, null where GitHub couldn't give one: what a commit holds never changes.
 const versions = shallowReactive(new Map<string, string | null>())
 const versionsAsked = new Set<string>()
@@ -92,8 +94,16 @@ watch(client, () => {
   versionsAsked.clear()
 })
 
+/** Whether the stack is on screen, as its part says: only then are its other layers read. */
+export const stackOnScreen = ref(false)
+
+// The other layers' files are read once the stack is on screen, what failed again each time it comes on screen, and
+// layers new to it as they come.
+watch(stackOnScreen, (now) => now && readFailedAgain())
+watch(openStack, () => stackOnScreen.value && readLayers())
+
 /** Reads the files of the stack's other open layers, those not read yet, while the stack is on screen. */
-export function readLayers() {
+function readLayers() {
   const gh = client.value
   const open = openLayer.value
   const layers = (openStack.value?.layers ?? []).filter(
@@ -105,18 +115,19 @@ export function readLayers() {
 }
 
 /**
- * Reads the other layers' files again, with GitHub's ticks, as the reader asks for GitHub's news: once the stack is on
- * screen, as the page read again brings it. What they showed stays until the answers come.
+ * Reads the other layers' files again, with GitHub's ticks, as the reader asks for GitHub's news: now while the stack
+ * is on screen, or once it comes on screen. What they showed stays until the answers come.
  */
 export function readLayersAgain() {
   filesAsked.clear()
+  if (stackOnScreen.value) readLayers()
 }
 
 /**
  * Asks again for what GitHub failed to give, as the stack comes on screen: layers' files and files' versions. What
  * failed shows as it did until a new answer comes.
  */
-export function readFailedAgain() {
+function readFailedAgain() {
   for (const [key, read] of layerFiles) if (read === 'failed') filesAsked.delete(key)
   for (const [at, version] of versions) if (version === null) versionsAsked.delete(at)
   readLayers()
@@ -136,6 +147,8 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
   await Promise.all(
     layers.map(async (layer, index) => {
       const key = filesKey(layer)
+      const asked = {}
+      filesReads.set(key, asked)
       let read: LayerFiles | 'failed'
       try {
         const { files, whole } = await readFileSummaries(gh, layer.id)
@@ -145,7 +158,7 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
       } catch {
         read = 'failed'
       }
-      if (client.value === gh) layerFiles.set(key, read)
+      if (client.value === gh && filesReads.get(key) === asked) layerFiles.set(key, read)
     }),
   )
 }

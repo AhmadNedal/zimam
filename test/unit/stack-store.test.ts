@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, watch } from 'vue'
 
 import type { ChangedFileSummary } from '@/lib/pull'
 import { subjectKey } from '@/lib/refs'
@@ -23,10 +23,11 @@ const store = vi.hoisted(() => ({}) as Record<string, any>)
 const FAILED = 'failed'
 
 vi.mock('@/lib/pull', () => ({
+  // GitHub answers as the files were when asked.
   readFileSummaries: async (_gh: unknown, id: string) => {
     fake.fileReads.push(id)
-    await fake.hold
     const files = fake.files.get(id)
+    await fake.hold
     if (files instanceof Error) throw files
     return { files: files ?? [], whole: !fake.cut.has(id) }
   },
@@ -73,7 +74,7 @@ vi.mock('@/stores/view', async () => {
   }
 })
 
-const { progress, readFailedAgain, readLayers, readLayersAgain, stepLayer, viewedIn } = await import('@/stores/stack')
+const { progress, readLayersAgain, stackOnScreen, stepLayer, viewedIn } = await import('@/stores/stack')
 
 const REPO = 'acme/web'
 
@@ -108,14 +109,23 @@ const file = (path: string, viewedOnGitHub: ChangedFileSummary['viewedOnGitHub']
 async function openAt(position: number, layers: Layer[]) {
   const stack: Stack = { number: 9, size: layers.length, base: 'main', layers }
   store.pull.value = { ref: layers[position - 1].ref, stack }
-  readLayers()
+  stackOnScreen.value = true
   await vi.waitFor(() => expect([...progress.value.values()]).not.toContain('reading'))
+}
+
+/** Takes the stack off screen, then puts it back. */
+async function backOnScreen() {
+  stackOnScreen.value = false
+  await nextTick()
+  stackOnScreen.value = true
+  await nextTick()
 }
 
 const progressOf = (position: number) => progress.value.get(position)
 
 // Each test reads as another token would, which finds nothing read before.
 beforeEach(async () => {
+  stackOnScreen.value = false
   store.client.value = {}
   await nextTick()
   fake.files.clear()
@@ -214,7 +224,7 @@ describe("a stack's progress", () => {
     await nextTick()
     await openAt(2, [layer(1), layer(2)])
     expect(progressOf(1)).toEqual({ n: 0, of: 1 })
-    expect(fake.fileReads).toEqual(['P1'])
+    expect(fake.fileReads.filter((id) => id === 'P1')).toHaveLength(1)
   })
 
   it('reads a layer GitHub failed to list again, once the stack is on screen again', async () => {
@@ -222,7 +232,7 @@ describe("a stack's progress", () => {
     await openAt(2, [layer(1), layer(2)])
     expect(progressOf(1)).toBeNull()
     fake.files.set('P1', [file('a.rb', 'VIEWED')])
-    readFailedAgain()
+    await backOnScreen()
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
   })
 
@@ -231,7 +241,8 @@ describe("a stack's progress", () => {
     fake.hold = new Promise<void>((resolve) => (read.resolve = resolve))
     fake.files.set('P1', [file('a.rb', 'VIEWED')])
     store.pull.value = { ref: layer(2).ref, stack: { number: 9, size: 2, base: 'main', layers: [layer(1), layer(2)] } }
-    readLayers()
+    stackOnScreen.value = true
+    await nextTick()
     store.client.value = {}
     await nextTick()
     read.resolve()
@@ -256,7 +267,7 @@ describe("a stack's progress", () => {
     await openAt(2, [layer(1), layer(2)])
     expect(progressOf(1)).toBeNull()
     fake.attributes.set('head1:.gitattributes', 'docs/** linguist-generated')
-    readFailedAgain()
+    await backOnScreen()
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
   })
 
@@ -267,7 +278,7 @@ describe("a stack's progress", () => {
     expect(progressOf(1)).toEqual({ n: 0, of: 1 })
     fake.versions.set('head1:a.rb', 'a1')
     fake.versions.set('base1:a.rb', '')
-    readFailedAgain()
+    await backOnScreen()
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
   })
 
@@ -284,14 +295,22 @@ describe("a stack's progress", () => {
     fake.files.set('P1', [file('a.rb')])
     store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['^>a1'] }
     await openAt(2, [layer(1), layer(2)])
-    readLayers()
+    // The page read again doesn't ask again.
+    await openAt(2, [layer(1), layer(2)])
     await new Promise((resolve) => setTimeout(resolve))
     expect(fake.versionReads).toHaveLength(1)
     fake.versions.set('head1:a.rb', 'a1')
     fake.versions.set('base1:a.rb', '')
-    readFailedAgain()
-    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
+    const shown: unknown[] = []
+    const stop = watch(
+      () => progressOf(1),
+      (now) => shown.push(now),
+      { flush: 'sync' },
+    )
+    await backOnScreen()
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+    stop()
+    expect(shown).not.toContain('reading')
   })
 
   it("reads the other layers' ticks again as the reader asks for GitHub's news, keeping the old ones meanwhile", async () => {
@@ -300,9 +319,35 @@ describe("a stack's progress", () => {
     fake.files.set('P1', [file('a.rb')])
     readLayersAgain()
     expect(progressOf(1)).toEqual({ n: 1, of: 1 })
-    readLayers()
     await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
     expect(fake.fileReads).toEqual(['P1', 'P1'])
+
+    // Off screen, it waits for the stack to come back.
+    stackOnScreen.value = false
+    await nextTick()
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    readLayersAgain()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fake.fileReads).toHaveLength(2)
+    stackOnScreen.value = true
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it('keeps the newer ticks when a read asked for before them comes after', async () => {
+    const first = { resolve: () => {} }
+    fake.hold = new Promise<void>((resolve) => (first.resolve = resolve))
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, size: 2, base: 'main', layers: [layer(1), layer(2)] } }
+    stackOnScreen.value = true
+    await nextTick()
+    // The reader unticks it on GitHub and asks for the news before the first read comes back.
+    fake.hold = null
+    fake.files.set('P1', [file('a.rb')])
+    readLayersAgain()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 0, of: 1 }))
+    first.resolve()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
   })
 
   it('reads a layer once for its two ends, and again after a push to it or to the branch it goes into', async () => {

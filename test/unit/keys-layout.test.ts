@@ -36,11 +36,22 @@ it('asks the browser for the layout again as Shift goes down, for one switched t
   press({ key: '<', code: 'BracketLeft', shiftKey: true })
   expect(calls).toEqual(['down'])
 
-  // A browser that didn't hear of a switch to German says Arabic still: the letter typed since says Latin, and Shift
+  // Back to English, where a letter says so, then to Arabic again: the browser's word changed since that letter.
+  layout.KeyJ = 'j'
+  press({ key: 'j', code: 'KeyJ' })
+  await flushPromises()
+  layout.KeyJ = 'ت'
+  press({ key: 'Shift', code: 'ShiftLeft', shiftKey: true })
+  await flushPromises()
+  press({ key: '<', code: 'BracketLeft', shiftKey: true })
+  expect(calls).toEqual(['down', 'down'])
+
+  // A browser that doesn't hear of a switch to German says Arabic still: the letter typed since says Latin, and Shift
   // keeps it, so German's - where / is elsewhere stays a sign.
   press({ key: 'j', code: 'KeyJ' })
+  await flushPromises()
   press({ key: 'Shift', code: 'ShiftLeft', shiftKey: true })
   await flushPromises()
   press({ key: '-', code: 'Slash' })
-  expect(calls).toEqual(['down'])
+  expect(calls).toEqual(['down', 'down'])
 })

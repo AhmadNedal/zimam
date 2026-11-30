@@ -1,14 +1,14 @@
 // The parts of the page beside its diff, a pull request's or two branches': each one's icon, and what the strip, the
 // phone's bar and its heading say of it. And on a narrow screen, the sheet that takes the column's place, so anything
 // on the page can show a part.
-import { computed, ref, shallowRef, watchEffect } from 'vue'
+import { computed, ref, shallowRef, watch, watchEffect } from 'vue'
 
 import { CHECK_LOOKS } from '@/components/looks'
 import { columnOpen } from '@/components/pull/column'
 import { isPost } from '@/lib/pull'
 import type { PullPart } from '@/lib/refs'
 import { freshCounts, pageParts, pull, runs, shownEntries, shownFiles, subject, viewed } from '@/stores/pull'
-import { openStack, viewedIn } from '@/stores/stack'
+import { openStack, stackOnScreen, viewedIn } from '@/stores/stack'
 import { large } from '@/stores/ui'
 import { pullPart } from '@/stores/view'
 
@@ -25,6 +25,12 @@ export function showPart(part: PullPart) {
 
 /** The part on screen: the open one, while its column, or on a phone its sheet, is open. */
 export const shownPart = computed(() => ((large.value ? columnOpen.value : sheetOpen.value) ? pullPart.value : null))
+// The stack reads its other layers while it's on screen.
+watch(
+  () => shownPart.value === 'stack',
+  (now) => (stackOnScreen.value = now),
+  { immediate: true },
+)
 
 /** Picks a part from the strip or the bar. On a wide screen, picking the open one again folds the column. */
 export function pickPart(part: PullPart) {
