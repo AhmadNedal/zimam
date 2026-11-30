@@ -8,13 +8,13 @@ import { useToast } from '@nuxt/ui/composables'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { areaName, reasonOf } from '@/components/pull/areaWords'
+import { areaName, onTag, reasonOf } from '@/components/pull/areas'
 import { areaColor } from '@/components/pull/looks'
-import { AREAS, type Area } from '@/lib/areas'
+import { covers, ruleFor } from '@/lib/areas'
 import { formatNumber, formatPath } from '@/locale'
-import { areaCard, countAs, covers, dropRule, ruleFor } from '@/stores/areas'
+import { areaCard, countAs, dropRule } from '@/stores/areas'
 import { listedFiles, subject } from '@/stores/pull'
-import { settings } from '@/stores/settings'
+import { AREAS, type Area } from '@/types'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -28,53 +28,46 @@ const open = computed({
   },
 })
 
-// Picking another area shows the areas to pick from, until the card opens for another file.
+// Picking another area shows the areas to pick from, until the card opens for another file. The focus goes back to
+// the area the card opened from, when that's still there.
 const choosing = ref(false)
-watch(areaCard, () => (choosing.value = false))
+let from: HTMLElement | null = null
+watch(areaCard, (card) => {
+  choosing.value = false
+  if (card) from = card.anchor
+})
 
 const pattern = computed(() => (file.value ? ruleFor(file.value.path) : ''))
 const here = computed(() => listedFiles.value.filter((each) => covers(pattern.value, each.path)).length)
 const others = computed(() => AREAS.filter((area) => area !== placed.value?.area))
 const lines = computed(() => (file.value ? file.value.additions + file.value.deletions : 0))
 
-/** Counts the file's folder as an area, with a way back. */
-function count(area: Area) {
-  const path = file.value?.path
-  if (!path) return
-  const undo = countAs(path, area)
+/** Closes the card and says what changed, with a way back. */
+function done(title: string, undo: () => void) {
   areaCard.value = null
   toast.add({
-    title: t('areas.counted', { pattern: formatPath(ruleFor(path)), area: areaName(area) }),
+    title,
     icon: 'i-octicon-check-16',
     actions: [{ label: t('areas.undo'), color: 'neutral', variant: 'outline', onClick: undo }],
   })
 }
 
-/** Drops the reader's rule that put the file here, with a way back. */
+function count(area: Area) {
+  const path = file.value?.path
+  if (path) done(t('areas.counted', { pattern: formatPath(ruleFor(path)), area: areaName(area) }), countAs(path, area))
+}
+
 function remove() {
-  const why = placed.value?.why
+  const { area, why } = placed.value ?? {}
   const repo = subject.value?.ref.repo
-  if (why?.by !== 'rule' || !repo || !placed.value?.area) return
-  const before = settings.areas
-  dropRule({ repo, pattern: why.pattern, area: placed.value.area })
-  areaCard.value = null
-  toast.add({
-    title: t('areas.removed', { pattern: formatPath(why.pattern) }),
-    icon: 'i-octicon-check-16',
-    actions: [
-      { label: t('areas.undo'), color: 'neutral', variant: 'outline', onClick: () => (settings.areas = before) },
-    ],
-  })
+  if (why?.by === 'rule' && repo && area)
+    done(t('areas.removed', { pattern: formatPath(why.pattern) }), dropRule({ repo, pattern: why.pattern, area }))
 }
 
 // Another file's area, or this one's again, answers its own click: it opens its card, or closes this one.
 function outside(event: CustomEvent<{ originalEvent: Event }>) {
-  const target = event.detail.originalEvent.target
-  if (target instanceof Element && target.closest('[data-area-tag]')) event.preventDefault()
+  if (onTag(event.detail.originalEvent.target)) event.preventDefault()
 }
-// The focus goes back to the area it opened from, when that's still there.
-let from: HTMLElement | null = null
-watch(areaCard, (card) => card && (from = card.anchor))
 function closed(event: Event) {
   if (!from?.isConnected) return
   event.preventDefault()

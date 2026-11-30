@@ -1,9 +1,10 @@
 // How the pull request page's own things look: its files and their ticks, its reviewers' verdicts, merging, and the
 // timeline's events.
 import { PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
-import { SETUP, type Area } from '@/lib/areas'
+import { SETUP } from '@/lib/areas'
 import type { FileStatus } from '@/lib/changes'
 import type { Entry, MergeStanding, Verdict } from '@/lib/pull'
+import type { Area } from '@/types'
 
 /** How a changed file's status looks, in the tree and over its diff. Only a whole file coming or going gets color. */
 export const FILE_LOOKS: Record<FileStatus, { icon: string; color: string }> = {

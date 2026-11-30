@@ -144,9 +144,12 @@ export function parseCompareLink(text: string): CompareAddress | null {
   return url.origin === location.origin ? parseComparePath(url.pathname) : null
 }
 
+/** Whether two `owner/name`s are the same repository: GitHub doesn't mind their case. */
+export const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
 /** Whether two addresses compare the same head, whatever its base: a listed branch's page. */
 export const sameHead = (a: CompareAddress | null, b: CompareAddress | null) =>
-  !!a && !!b && a.head === b.head && a.repo.toLowerCase() === b.repo.toLowerCase()
+  !!a && !!b && a.head === b.head && sameRepo(a.repo, b.repo)
 
 /** Whether an address names both branches. */
 export const isComplete = (address: CompareAddress | null): address is CompareRef => !!address?.base && !!address.head

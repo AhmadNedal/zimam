@@ -1,6 +1,5 @@
 import { computed, reactive, watch } from 'vue'
 
-import { AREAS, type Area, type AreaRule } from '@/lib/areas'
 import { defaultFilters, fromQuery, toQuery, type Filters } from '@/lib/filters'
 import { parsePullPath } from '@/lib/refs'
 import { COUNTS } from '@/lib/repos'
@@ -19,6 +18,9 @@ import {
   ROW_PARTS,
   SOURCE_KINDS,
   THEMES,
+  AREAS,
+  type Area,
+  type AreaRule,
   type Preset,
   type Settings,
   type Source,

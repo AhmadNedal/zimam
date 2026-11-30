@@ -7,16 +7,15 @@ import UInput from '@nuxt/ui/components/Input.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { modified, roving, useKeys } from '@/components/keys'
+import { roving, unfolds, useKeys } from '@/components/keys'
 import { still } from '@/components/motion'
 import AreaBar from '@/components/pull/AreaBar.vue'
-import { placeName, reasonOf } from '@/components/pull/areaWords'
+import { placeName, reasonOf, tagOf } from '@/components/pull/areas'
 import { areaColor, FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { activeFile, showFile } from '@/components/pull/navigation'
 import { fileFilter } from '@/components/pull/parts'
 import { filter, foldAll, isFolded, ownRow, toggleFold, tree, type Folder } from '@/components/pull/tree'
-import { formatNumber, rtl } from '@/locale'
-import { areaCard, toggleAreaCard } from '@/stores/areas'
+import { formatNumber } from '@/locale'
 import {
   allViewed,
   canTick,
@@ -152,9 +151,8 @@ useKeys(
 const arrows = roving('[data-row]')
 function onKey(event: KeyboardEvent) {
   const row = rowOf(event.target as Element)
-  const open = event.key === (rtl.value ? 'ArrowLeft' : 'ArrowRight')
-  const fold = event.key === (rtl.value ? 'ArrowRight' : 'ArrowLeft')
-  if (row?.kind === 'folder' && (open || fold) && !modified(event)) {
+  const open = unfolds(event)
+  if (row?.kind === 'folder' && open !== null) {
     event.preventDefault()
     if (open === isFolded(row.path)) toggleFold(row.path)
   } else arrows(event)
@@ -241,15 +239,11 @@ const indent = (depth: number) => ({ paddingInlineStart: `${0.5 + depth * 0.875}
         <!-- The file's area, which opens the card that says why. Out of the Tab order, as the tick is. -->
         <button
           v-if="row.kind === 'file' && row.file.place && !row.file.generated"
-          type="button"
+          v-bind="tagOf(row.file.path, row.file.place)"
           tabindex="-1"
-          data-area-tag
           class="relative z-1 grid size-6 shrink-0 place-items-center rounded-sm pointer-coarse:size-10"
           :title="`${placeName(row.file.place)}: ${reasonOf(row.file.place)}`"
-          :aria-label="t('areas.tagLabel', { area: placeName(row.file.place) })"
-          :aria-expanded="areaCard?.path === row.file.path"
           @mousedown.prevent
-          @click="toggleAreaCard(row.file.path, $event.currentTarget as HTMLElement)"
         >
           <span v-if="row.file.place.area" class="swatch" :style="{ '--swatch': areaColor(row.file.place.area) }" />
           <span v-else class="size-2 rounded-[2px] ring-1 ring-(--ui-border-accented) ring-inset" />

@@ -2,7 +2,7 @@
 // saw of it before.
 import { computed, shallowReactive, shallowRef, watch } from 'vue'
 
-import { areaReader, foldersAround, manifestsIn, type Area, type Folder, type Folders, type Placed } from '@/lib/areas'
+import { areaReader, foldersAround, manifestsIn, type Folder, type Folders, type Placed } from '@/lib/areas'
 import { seenKey } from '@/lib/cache'
 import {
   blobAt,
@@ -35,6 +35,7 @@ import {
   refKey,
   repoCommitUrl,
   sameRef,
+  sameRepo,
   subjectKey,
   type CompareRef,
   type IssueRef,
@@ -42,7 +43,7 @@ import {
 } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { BASE, onAllChanges, otherTicks, readTicked, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
-import type { FileMode, Item } from '@/types'
+import type { Area, FileMode, Item } from '@/types'
 
 import { branchOpened } from './branches'
 import { client, itemRef, items, status, withStack } from './data'
@@ -394,7 +395,6 @@ async function readAgain(s: Session): Promise<boolean> {
       if (!hasDiff(next)) continue
       readRuns(s, next)
       if (diffNow) void readWhole(s, next)
-      // The folders around the files, when they couldn't be read last time.
       const whole = wholeRead.value
       if (s.folders === 'failed' && Array.isArray(whole)) {
         s.foldersFor = ''
@@ -681,11 +681,10 @@ const isGenerated = computed(() => generatedRules(session.value?.attributes ?? n
 const areaOf = computed(() => {
   const s = session.value
   if (!s || s.folders === null) return null
-  const repo = s.ref.repo.toLowerCase()
   return areaReader({
     folders: s.folders === 'failed' ? new Map() : s.folders,
     attributes: s.attributes,
-    rules: settings.areas.filter((rule) => rule.repo.toLowerCase() === repo),
+    rules: settings.areas.filter((rule) => sameRepo(rule.repo, s.ref.repo)),
   })
 })
 /** Whether the files' areas are still being read, or could be read by their paths alone. */
@@ -856,6 +855,12 @@ export const shownFiles = computed(() => {
   const only = onlyAreas.value
   const shown = shownOf(listedFiles.value)
   return only ? shown.filter((file) => inAreas(file, only)) : shown
+})
+
+// Areas narrowed to that have no files left, as after a rule moved them, give way to all of them.
+watch(listedFiles, (found) => {
+  const only = onlyAreas.value
+  if (only && !found.some((file) => inAreas(file, only))) onlyAreas.value = null
 })
 
 /** Shows every area again when a file asked for is in none of those shown. */

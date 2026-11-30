@@ -1,7 +1,9 @@
 // How much of the diff each area is, what's viewed of each, and the reader's own word on a file's area.
 import { computed, reactive, shallowRef, watch } from 'vue'
 
-import { AREAS, type Area, type AreaRule } from '@/lib/areas'
+import { ruleFor } from '@/lib/areas'
+import { sameRepo } from '@/lib/refs'
+import { AREAS, type Area, type AreaRule } from '@/types'
 
 import { listedFiles, onlyAreas, subject, viewedState, type PullFile } from './pull'
 import { settings } from './settings'
@@ -58,46 +60,30 @@ export function showOnly(area: Area) {
 /** The areas whose files the areas part lists under them. */
 export const openedAreas = reactive(new Set<Area>())
 
-// An area narrowed to that has no files left, after a rule moved them, shows them all again.
-watch(shares, (now) => {
-  const only = onlyAreas.value
-  if (only && !now.some((share) => only.has(share.area))) onlyAreas.value = null
-})
-
 // --- The reader's own rules -----------------------------------------------------------------------------------------
 
-/**
- * What a rule for a file covers: the folder it's in, with what's under it, or a file at the root alone, which the
- * slash before it keeps to the root.
- */
-export function ruleFor(path: string) {
-  const at = path.lastIndexOf('/')
-  return at < 0 ? `/${path}` : `${path.slice(0, at)}/**`
+const sameRule = (a: AreaRule, b: AreaRule) => sameRepo(a.repo, b.repo) && a.pattern === b.pattern
+
+/** Sets the reader's rules, and gives back what takes them back to how they were. */
+function setRules(rules: AreaRule[]) {
+  const before = settings.areas
+  settings.areas = rules
+  return () => (settings.areas = before)
 }
-
-/** The diff's files a rule's pattern covers. */
-export const covers = (pattern: string, path: string) =>
-  pattern.startsWith('/') ? path === pattern.slice(1) : path.startsWith(pattern.slice(0, -2))
-
-const sameRule = (a: AreaRule, b: AreaRule) => a.repo.toLowerCase() === b.repo.toLowerCase() && a.pattern === b.pattern
 
 /**
  * Counts the files a rule for this file covers as an area, in the open page's repository, over any rule for the same
- * files. Gives back how to undo it.
+ * files. Gives back what undoes it.
  */
 export function countAs(path: string, area: Area) {
   const repo = subject.value?.ref.repo
   if (!repo) return () => {}
-  const before = settings.areas
   const rule = { repo, pattern: ruleFor(path), area }
-  settings.areas = [...before.filter((other) => !sameRule(other, rule)), rule]
-  return () => (settings.areas = before)
+  return setRules([...settings.areas.filter((other) => !sameRule(other, rule)), rule])
 }
 
-/** Drops a rule the reader set. */
-export function dropRule(rule: AreaRule) {
-  settings.areas = settings.areas.filter((other) => !sameRule(other, rule))
-}
+/** Drops a rule the reader set. Gives back what undoes it. */
+export const dropRule = (rule: AreaRule) => setRules(settings.areas.filter((other) => !sameRule(other, rule)))
 
 // --- The card that says why a file is in its area ---------------------------------------------------------------------
 

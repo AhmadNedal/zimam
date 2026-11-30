@@ -11,7 +11,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { setLook } from '@/components/motion'
-import { areaName } from '@/components/pull/areaWords'
+import { areaName } from '@/components/pull/areas'
 import { areaColor } from '@/components/pull/looks'
 import SettingChoice from '@/components/SettingChoice.vue'
 import { badPatterns } from '@/lib/generated'

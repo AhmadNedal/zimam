@@ -45,21 +45,30 @@ export async function showFile(path: string) {
 }
 
 /**
- * Changes what the diff shows, and shows it with the file being read where it was, as the files above it grow or
- * shrink: the line read stays in place. The file comes to the top if it folds out of sight.
+ * Notes where the file being read is, before what the diff shows changes, and gives back what shows it there again
+ * once the diff is drawn anew: the line read stays in place as the files above it grow or shrink. The file comes to
+ * the top if it folds out of sight, and the diff starts at the top once the file isn't shown at all.
  */
-export async function keepPlace(change: () => void) {
+export function notePlace() {
   const reading = scroller.value?.scrollTop ? activeFile.value : null
   const was = reading ? sectionOf(reading)?.getBoundingClientRect().top : undefined
+  return async () => {
+    await nextTick()
+    const box = scroller.value
+    if (!box || !reading || was === undefined) return
+    const now = sectionOf(reading)?.getBoundingClientRect()
+    if (!now) box.scrollTop = 0
+    else if (was + now.height <= box.getBoundingClientRect().top) bring?.(reading)
+    else box.scrollTop += now.top - was
+  }
+}
+
+/** Changes what the diff shows, and shows it with the file being read where it was. */
+export async function keepPlace(change: () => void) {
+  const back = notePlace()
   change()
   toDiff()
-  if (!reading || was === undefined) return
-  await nextTick()
-  const box = scroller.value
-  const now = sectionOf(reading)?.getBoundingClientRect()
-  if (!box || !now) return
-  if (was + now.height <= box.getBoundingClientRect().top) bring?.(reading)
-  else box.scrollTop += now.top - was
+  await back()
 }
 
 /** A thread asked for, until the file it's on, once on screen, shows its line. */

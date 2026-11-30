@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { areaReader, foldersAround, frameworksOf, type AreaRule, type Folder } from '@/lib/areas'
+import { areaReader, covers, foldersAround, frameworksOf, ruleFor, type Folder } from '@/lib/areas'
+import type { AreaRule } from '@/types'
 
 const folder = (files: string[], manifests: Record<string, string> = {}, folders: string[] = []): Folder => ({
   files,
@@ -69,7 +70,7 @@ describe('a file’s area', () => {
       area: 'frontend',
       why: { by: 'browser', framework: 'rails' },
     })
-    expect(place('config/routes.rb').why).toEqual({ by: 'framework', framework: 'rails', where: 'routes.rb' })
+    expect(place('config/routes.rb').why).toEqual({ by: 'framework', framework: 'rails', where: 'config/routes.rb' })
     expect(place('config/initializers/assets.rb').area).toBe('config')
     // Rails says nothing of JSON a view builds but that it's the backend's.
     expect(place('app/views/books/index.json.jbuilder').area).toBe('backend')
@@ -182,6 +183,17 @@ describe('a project’s frameworks', () => {
         'package.json': pkg({ next: '15', react: '19' }, { workspaces: [] }),
       }),
     ).toEqual(['next'])
+  })
+})
+
+describe('a rule for a file', () => {
+  it('covers the folder it’s in and what’s under it, or a file at the root alone', () => {
+    expect(ruleFor('apps/web/pages/api/me.ts')).toBe('apps/web/pages/api/**')
+    expect(ruleFor('README.md')).toBe('/README.md')
+    expect(covers('apps/web/pages/api/**', 'apps/web/pages/api/auth/me.ts')).toBe(true)
+    expect(covers('apps/web/pages/api/**', 'apps/web/pages/apis/me.ts')).toBe(false)
+    expect(covers('/README.md', 'README.md')).toBe(true)
+    expect(covers('/README.md', 'docs/README.md')).toBe(false)
   })
 })
 

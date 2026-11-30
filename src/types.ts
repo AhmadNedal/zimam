@@ -1,5 +1,3 @@
-import type { AreaRule } from '@/lib/areas'
-
 export const LOCALES = ['ar', 'en'] as const
 export const THEMES = ['system', 'light', 'dark'] as const
 export const DENSITIES = ['comfortable', 'compact'] as const
@@ -79,6 +77,33 @@ export type BotPosts = (typeof BOT_POSTS)[number]
 export type LongLines = (typeof LONG_LINES)[number]
 export type DiffView = (typeof DIFF_VIEWS)[number]
 export type FileMode = (typeof FILE_MODES)[number]
+
+// What a pull request's files are about, and the reader's own word on a repository's files.
+/** The areas, in the order they're drawn and listed. */
+export const AREAS = [
+  'frontend',
+  'backend',
+  'mobile',
+  'code',
+  'database',
+  'translations',
+  'tests',
+  'docs',
+  'data',
+  'assets',
+  'deps',
+  'ci',
+  'infra',
+  'config',
+] as const
+export type Area = (typeof AREAS)[number]
+
+/** A rule the reader set for a repository's files, in Settings: the last one that matches a file decides. */
+export interface AreaRule {
+  repo: string
+  pattern: string
+  area: Area
+}
 
 export interface Settings {
   /** Which of the changes in settings.ts these settings have had. */

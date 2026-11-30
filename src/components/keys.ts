@@ -3,6 +3,7 @@
 import { onBeforeUnmount, onMounted, type Ref } from 'vue'
 
 import { PULL_PARTS } from '@/lib/refs'
+import { rtl } from '@/locale'
 
 /** Where shortcuts work, in the help's order. */
 const GROUPS = ['everywhere', 'list', 'issue', 'pull', 'diff'] as const
@@ -39,7 +40,7 @@ export const SHORTCUTS = {
   layers: { group: 'pull', keys: ['{', '}'] },
   allChanges: { group: 'pull', keys: ['a'] },
   folders: { group: 'pull', keys: ['z', 'Z'] },
-  widen: { group: 'pull', keys: ['Escape'] },
+  widen: { group: 'pull', keys: ['Esc'] },
   changes: { group: 'diff', keys: ['j', 'k'] },
   files: { group: 'diff', keys: ['n', 'p'] },
   viewed: { group: 'diff', keys: ['v'] },
@@ -64,7 +65,7 @@ function keysOf(id: Id): string[] {
 }
 
 /** A key as keycaps show it: a capital is Shift and the letter. */
-export const keycaps = (key: string) => (key === 'Escape' ? ['Esc'] : /^[A-Z]$/.test(key) ? ['Shift', key] : [key])
+export const keycaps = (key: string) => (/^[A-Z]$/.test(key) ? ['Shift', key] : [key])
 
 /** The keycaps of a shortcut's key, the first by default, for a tooltip. */
 export const kbds = (id: Id, index = 0) => keycaps(keysOf(id)[index])
@@ -159,6 +160,9 @@ function placed({ code, shiftKey }: KeyboardEvent): string | null {
   return code in SIGNS ? SIGNS[code][shiftKey ? 1 : 0] : null
 }
 
+// Keys the help writes otherwise than the browser names them.
+const SPOKEN: Record<string, string> = { Escape: 'Esc' }
+
 /**
  * The key's names, the first first. A Latin layout says what the key is, so `j` is wherever the layout puts it.
  * Another layout says first where it is, so `j` is the key a Latin layout puts there, an Arabic layout's ت, and `{` is
@@ -166,7 +170,7 @@ function placed({ code, shiftKey }: KeyboardEvent): string | null {
  * Shift and L.
  */
 function namesOf(event: KeyboardEvent): string[] {
-  const { key } = event
+  const key = SPOKEN[event.key] ?? event.key
   const typed = key.length === 1 && key >= '!' && key <= '~' ? key : null
   const place = placed(event)
   if (latin) return [typed ?? place ?? key]
@@ -234,6 +238,16 @@ addEventListener('keydown', (event) => {
       return
     }
 })
+
+/**
+ * Whether an arrow key opens a row of a tree or a list, pointing toward the reading end, or folds it, pointing back.
+ * Null for any other key.
+ */
+export function unfolds(event: KeyboardEvent): boolean | null {
+  if (modified(event)) return null
+  const [open, fold] = rtl.value ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft']
+  return event.key === open ? true : event.key === fold ? false : null
+}
 
 /** The step an arrow key takes through a list: one down or up, or to its start or end. Null for any other key. */
 const STEPS: Record<string, 1 | -1 | 'start' | 'end'> = { ArrowDown: 1, ArrowUp: -1, Home: 'start', End: 'end' }

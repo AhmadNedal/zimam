@@ -6,16 +6,16 @@ import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { modified, roving } from '@/components/keys'
+import { roving, unfolds } from '@/components/keys'
 import LineCounts from '@/components/LineCounts.vue'
 import AreaBar from '@/components/pull/AreaBar.vue'
-import { areaName, reasonOf } from '@/components/pull/areaWords'
+import { areaName, reasonOf } from '@/components/pull/areas'
 import { areaColor, tickLook } from '@/components/pull/looks'
 import { activeFile, showFile } from '@/components/pull/navigation'
-import type { Area } from '@/lib/areas'
-import { formatNumber, rtl } from '@/locale'
+import { formatNumber } from '@/locale'
 import { counted, leftOut, openedAreas, ranked, showOnly, type Share } from '@/stores/areas'
 import { areasState, canTick, filesState, onlyAreas, toggleViewed, viewedState } from '@/stores/pull'
+import type { Area } from '@/types'
 
 const { t } = useI18n()
 
@@ -30,7 +30,6 @@ function toggleOpen(area: Area) {
 const generated = computed(() => leftOut.value.filter((file) => file.generated).length)
 const vendored = computed(() => leftOut.value.length - generated.value)
 
-/** The folder a file is right in, without the folders around it. */
 const folderOf = (path: string) => path.split('/').at(-2) ?? ''
 
 const filesOf = (share: Share) => t('pull.filesCount', { n: formatNumber(share.files.length) }, share.files.length)
@@ -40,9 +39,8 @@ const linesOf = (share: Share) => t('areas.changedLines', { n: formatNumber(shar
 const arrows = roving('[data-row]')
 function onKey(event: KeyboardEvent) {
   const area = (event.target as HTMLElement).dataset.area as Area | undefined
-  const open = event.key === (rtl.value ? 'ArrowLeft' : 'ArrowRight')
-  const fold = event.key === (rtl.value ? 'ArrowRight' : 'ArrowLeft')
-  if (area && (open || fold) && !modified(event)) {
+  const open = unfolds(event)
+  if (area && open !== null) {
     event.preventDefault()
     if (open !== openedAreas.has(area)) toggleOpen(area)
   } else arrows(event)

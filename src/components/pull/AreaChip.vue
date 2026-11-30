@@ -6,11 +6,11 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { kbds } from '@/components/keys'
-import { areaName } from '@/components/pull/areaWords'
+import { areaName } from '@/components/pull/areas'
 import { areaColor } from '@/components/pull/looks'
-import { AREAS } from '@/lib/areas'
 import { formatNumber } from '@/locale'
 import { onlyAreas } from '@/stores/pull'
+import { AREAS } from '@/types'
 
 const { t } = useI18n()
 const areas = computed(() => AREAS.filter((area) => onlyAreas.value?.has(area)))

@@ -5,26 +5,10 @@
 // hard part, as the same `app/` is the backend in Rails and the frontend in Next.js. So code goes by the framework of
 // the nearest project around it, read from the names in that project's folder and its manifests. These rules were
 // checked on 5,330 files of 387 merged pull requests in 34 repositories.
-import { attributeTest, patternTest } from './generated'
+import type { Listing } from '@/lib/changes'
+import type { Area, AreaRule } from '@/types'
 
-/** The areas, in the order they're drawn and listed. */
-export const AREAS = [
-  'frontend',
-  'backend',
-  'mobile',
-  'code',
-  'database',
-  'translations',
-  'tests',
-  'docs',
-  'data',
-  'assets',
-  'deps',
-  'ci',
-  'infra',
-  'config',
-] as const
-export type Area = (typeof AREAS)[number]
+import { attributeTest, patternTest } from './generated'
 
 /** The areas that set a project up rather than make it, which share a look. */
 export const SETUP: ReadonlySet<Area> = new Set(['deps', 'ci', 'infra', 'config'])
@@ -81,21 +65,24 @@ export interface Placed {
   why: Reason
 }
 
-/** A folder as GitHub lists it: the names of its files and of the folders in it, and the texts of its manifests. */
-export interface Folder {
-  files: string[]
-  folders: string[]
+/** A folder as GitHub lists it, with the texts of its manifests. */
+export interface Folder extends Listing {
   manifests: Record<string, string>
 }
 /** Folders by their paths with a slash after, as `apps/web/`, and the repository's root as ``. */
 export type Folders = ReadonlyMap<string, Folder>
 
-/** A rule the reader set for a repository's files, in Settings: the last one that matches a file decides. */
-export interface AreaRule {
-  repo: string
-  pattern: string
-  area: Area
+/**
+ * The pattern of a rule for a file: the folder it's in, with what's under it, or a file at the root alone, which the
+ * slash before it keeps to the root.
+ */
+export function ruleFor(path: string) {
+  const at = path.lastIndexOf('/')
+  return at < 0 ? `/${path}` : `${path.slice(0, at)}/**`
 }
+
+/** Whether a rule's pattern covers a path, as the reader matches it. */
+export const covers = (pattern: string, path: string) => !!patternTest(pattern)?.test(path)
 
 const rx = (...parts: string[]) => new RegExp(parts.join('|'))
 
@@ -332,19 +319,20 @@ const mayBeProject = (folder: Folder) =>
 // --- Where each framework puts what -----------------------------------------------------------------------------------
 
 /**
- * A framework's rule: what it matches at the start of a path in its project, the area, and, for a rule that matches
- * files rather than a folder, how its reason names them: `{name}` is the file's name and `{ext}` its extension. A rule
- * without a test takes the rest of the project, but data files, which a project's code doesn't decide.
+ * A framework's rule: what it matches at the start of a path in its project, the area, and how its reason names what
+ * it matched, when not as it matched: `{name}` is the file's name, `{ext}` its extension, and `{under}` the folder
+ * under the match the file is in. A rule without a test takes the rest of the project, but data files, which a
+ * project's code doesn't decide.
  */
-type Rule = [test: RegExp | null, area: Area, files?: string]
+type Rule = [test: RegExp | null, area: Area, where?: string]
 
 const RULES: Record<Framework, Rule[]> = {
   rails: [
     [/^app\/views\/.*\.json\.jbuilder$/, 'backend', '*.json.jbuilder'],
     [/^(app\/(javascript|assets|views|helpers|components|frontend)|public)\//, 'frontend'],
-    [/^config\/importmap\.rb$/, 'frontend', '{name}'],
-    [/^config\/routes(\.rb$|\/)/, 'backend', '{name}'],
-    [/^(app|lib)\//, 'backend'],
+    [/^config\/importmap\.rb$/, 'frontend'],
+    [/^config\/routes(\.rb$|\/)/, 'backend'],
+    [/^(app|lib)\//, 'backend', '{under}'],
     [/^config\/.*\.rb$/, 'config', 'config/'],
   ],
   laravel: [
@@ -447,19 +435,16 @@ const SIDES: [RegExp, Area][] = [
   [/(^|\/)(shared|common)\//, 'code'],
 ]
 
-/** How a rule's reason names the files it matched. */
-const named = (files: string, path: string) => {
-  const name = path.slice(path.lastIndexOf('/') + 1)
-  const dot = name.indexOf('.', 1)
-  const ext = /\.[^.]+$/.exec(name)?.[0] ?? ''
-  return files.replace('{name}', name).replace('{ext}', dot < 0 ? '' : ext)
-}
-
-/** What a folder rule matched, for its reason: under a broad one, as Rails' `app/`, the folder the file is in there. */
-function matchedFolder(matched: string, inside: string) {
-  if (!/^(app|lib)\/$/.test(matched)) return matched
+/** How a rule's reason names what it matched in a path inside its project. */
+function whereOf(where: string | undefined, matched: string, inside: string) {
+  if (!where) return matched
+  const name = inside.slice(inside.lastIndexOf('/') + 1)
+  const ext = name.indexOf('.', 1) < 0 ? '' : (/\.[^.]+$/.exec(name)?.[0] ?? '')
   const next = inside.indexOf('/', matched.length)
-  return next < 0 ? matched : inside.slice(0, next + 1)
+  return where
+    .replace('{name}', name)
+    .replace('{ext}', ext)
+    .replace('{under}', next < 0 ? matched : inside.slice(0, next + 1))
 }
 
 /** The folders around a path, nearest first, as `a/b/`, `a/`, then the root ``. */
@@ -496,15 +481,14 @@ function placeCode(path: string, projects: Map<string, Set<Framework>>): Placed 
       // A Node server with a UI reads its sides by folder; a bundler alone is a frontend's only with a UI.
       if ((framework === 'ui' || framework === 'spa') && has('node')) continue
       if (framework === 'spa' && !has('ui') && !has('site')) continue
-      for (const [test, area, files] of RULES[framework]) {
+      for (const [test, area, where] of RULES[framework]) {
         if (!test) {
           if (data) continue
           return { area, why: { by: 'project', framework, root } }
         }
         const matched = test.exec(inside)?.[0]
         if (matched === undefined) continue
-        const where = files ? named(files, path) : matchedFolder(matched, inside)
-        return { area, why: { by: 'framework', framework, where } }
+        return { area, why: { by: 'framework', framework, where: whereOf(where, matched, inside) } }
       }
       if (FULL_STACK.includes(framework)) break
     }

@@ -16,6 +16,7 @@ import {
   asked,
   currentFile,
   inView,
+  notePlace,
   onBring,
   reveal,
   scroller as diffScroller,
@@ -120,23 +121,15 @@ watch(
 )
 onBeforeUnmount(() => clearTimeout(growing))
 
-// Narrowed to an area, or back to all of them, the diff keeps the file being read where it was, or starts at the top
-// once that file isn't shown. The files after it mount a batch at a time again. Asked before the diff is drawn anew,
-// while the file is still where the reader left it.
+// Narrowed to an area, or back to all of them, the diff keeps the file being read where it was, and the files after it
+// mount a batch at a time again. Asked before the diff is drawn anew, while the file is still where the reader left it.
 watch(
   onlyAreas,
   () => {
-    const box = scroller.value
-    const reading = box?.scrollTop ? activeFile.value : null
-    const was = reading ? sectionOf(reading)?.getBoundingClientRect().top : undefined
-    const at = shownFiles.value.findIndex((file) => file.path === reading)
+    const back = notePlace()
+    const at = shownFiles.value.findIndex((file) => file.path === activeFile.value)
     mounted.value = Math.max(FIRST, at + 1 + BATCH)
-    void nextTick(() => {
-      const now = reading ? sectionOf(reading)?.getBoundingClientRect().top : undefined
-      if (!box) return
-      if (was === undefined || now === undefined) box.scrollTop = 0
-      else box.scrollTop += now - was
-    })
+    void back()
   },
   { flush: 'pre' },
 )

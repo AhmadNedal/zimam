@@ -1,10 +1,11 @@
-// What the page says of an area, and of why a file is in it.
-import type { Area, Placed } from '@/lib/areas'
+// What the page says of an area and of why a file is in it, and a file's area tag, which opens the card that says it.
+import type { Placed } from '@/lib/areas'
 import { formatPath, i18n } from '@/locale'
+import { areaCard, toggleAreaCard } from '@/stores/areas'
+import type { Area } from '@/types'
 
 const { t } = i18n.global
 
-/** An area's name. */
 export const areaName = (area: Area) => t(`areas.names.${area}`)
 
 /** The areas a framework's own rules place files in. */
@@ -55,3 +56,20 @@ function say({ area, why }: Placed): string {
       return t(`areas.why.${why.by}`)
   }
 }
+
+const TAG = 'data-area-tag'
+
+/**
+ * What makes a button a file's area tag, beside its diff or in the tree: its name for a screen reader, whether its card
+ * is open, and the click that opens it there or closes it.
+ */
+export const tagOf = (path: string, place: Placed) => ({
+  type: 'button' as const,
+  [TAG]: '',
+  'aria-label': t('areas.tagLabel', { area: placeName(place) }),
+  'aria-expanded': areaCard.value?.path === path,
+  onClick: (event: MouseEvent) => toggleAreaCard(path, event.currentTarget as HTMLElement),
+})
+
+/** Whether a click is on a file's area tag, which opens its own card. */
+export const onTag = (target: EventTarget | null) => target instanceof Element && !!target.closest(`[${TAG}]`)
