@@ -619,11 +619,9 @@ function filesOf(run: Scope | null): Read<PullFile[]> {
   return found === 'failed' ? 'failed' : toFiles(s, found, run?.head ?? subject.value.headOid)
 }
 
-/** Every file the pull request changes, whatever commits the diff shows. */
-const allFiles = computed(() => {
-  const found = filesOf(null)
-  return Array.isArray(found) ? found : []
-})
+/** Every file the pull request changes, whatever commits the diff shows: read, on their way (null), or not to be had. */
+const wholeRead = computed(() => filesOf(null))
+const allFiles = computed(() => (Array.isArray(wholeRead.value) ? wholeRead.value : []))
 
 // --- Commits shown --------------------------------------------------------------------------------------------------
 
@@ -975,10 +973,10 @@ export const allViewed = (found: PullFile[]) => allOf(found, viewedState)
  * How many of the pull request's files read viewed in all its changes, of how many, leaving generated ones out, as a
  * stack counts each of its layers: null until they're read.
  */
-export const viewedWholly = computed(() => {
-  const found = session.value?.changes.get(ALL)
-  if (!found || found === 'failed') return null
-  const counted = allFiles.value.filter((file) => !file.generated)
+export const viewedOfAll = computed(() => {
+  const found = wholeRead.value
+  if (!Array.isArray(found)) return null
+  const counted = found.filter((file) => !file.generated)
   return { n: counted.filter((file) => readingOf(file, null) === 'viewed').length, of: counted.length }
 })
 
@@ -988,9 +986,9 @@ export const viewedWholly = computed(() => {
  */
 export const generatedByText = computed(() => {
   const head = subject.value?.headOid
-  const found = session.value?.changes.get(ALL)
-  if (!head || !found || found === 'failed') return null
-  const paths = allFiles.value.filter((file) => file.generated && isGenerated.value(file.path) === null)
+  const found = wholeRead.value
+  if (!head || !Array.isArray(found)) return null
+  const paths = found.filter((file) => file.generated && isGenerated.value(file.path) === null)
   return { head, paths: new Set(paths.map((file) => file.path)) }
 })
 

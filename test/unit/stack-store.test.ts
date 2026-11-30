@@ -43,12 +43,12 @@ vi.mock('@/stores/data', async () => {
 vi.mock('@/stores/pull', async () => {
   const { reactive, shallowRef } = await import('vue')
   store.pull = shallowRef(null)
-  store.viewedWholly = shallowRef(null)
+  store.viewedOfAll = shallowRef(null)
   store.generatedByText = shallowRef(null)
   store.seen = reactive<Record<string, Record<string, string[]>>>({})
   return {
     pull: store.pull,
-    viewedWholly: store.viewedWholly,
+    viewedOfAll: store.viewedOfAll,
     generatedByText: store.generatedByText,
     ticksIn: (key: string, path: string) => ({ ticked: store.seen[key]?.[path] ?? [], unticked: [] }),
   }
@@ -63,7 +63,7 @@ vi.mock('@/stores/view', async () => {
   }
 })
 
-const { progress, readLayers, stepLayer } = await import('@/stores/stack')
+const { progress, readLayers, stepLayer, viewedIn } = await import('@/stores/stack')
 
 const REPO = 'acme/web'
 
@@ -98,7 +98,7 @@ async function openAt(position: number, layers: Layer[]) {
   const stack: Stack = { number: 9, base: 'main', layers }
   store.pull.value = { ref: layers[position - 1].ref, stack }
   readLayers()
-  await vi.waitFor(() => expect([...progress.value.values()].some((each) => each === undefined)).toBe(false))
+  await vi.waitFor(() => expect([...progress.value.values()]).not.toContain('reading'))
 }
 
 const progressOf = (position: number) => progress.value.get(position)
@@ -114,7 +114,7 @@ beforeEach(async () => {
   fake.versionReads = []
   fake.opened = []
   for (const key of Object.keys(store.seen)) delete store.seen[key]
-  store.viewedWholly.value = { n: 0, of: 0 }
+  store.viewedOfAll.value = { n: 0, of: 0 }
   store.generatedByText.value = null
 })
 
@@ -122,7 +122,7 @@ describe("a stack's progress", () => {
   it("counts another layer by GitHub's ticks, leaving out what its .gitattributes and GitHub call generated", async () => {
     fake.files.set('P1', [file('a.rb', 'VIEWED'), file('b.rb'), file('docs/api.md', 'VIEWED'), file('Gemfile.lock')])
     fake.attributes.set('head1:.gitattributes', 'docs/** linguist-generated')
-    store.viewedWholly.value = { n: 3, of: 7 }
+    store.viewedOfAll.value = { n: 3, of: 7 }
     await openAt(2, [layer(1), layer(2)])
     expect(progressOf(1)).toEqual({ n: 1, of: 2 })
     // The open layer counts as its files part does.
@@ -189,6 +189,23 @@ describe("a stack's progress", () => {
     expect(fake.fileReads).toEqual(['P1'])
     await openAt(2, [layer(1, { headOid: 'pushed' }), layer(2)])
     expect(fake.fileReads).toEqual(['P1', 'P1'])
+  })
+})
+
+describe("the stack's whole progress", () => {
+  it('adds up the layers still to merge, once each is read, and has none while one failed', async () => {
+    fake.files.set('P2', [file('a.rb', 'VIEWED'), file('b.rb')])
+    store.viewedOfAll.value = { n: 1, of: 5 }
+    const layers = [layer(1, { state: 'merged' }), layer(2), layer(3)]
+    await openAt(3, layers)
+    expect(viewedIn(layers)).toEqual({ n: 2, of: 7 })
+    expect(viewedIn(layers.slice(0, 1))).toBeNull()
+
+    store.client.value = {}
+    await nextTick()
+    fake.files.set('P2', new Error('network'))
+    await openAt(3, layers)
+    expect(viewedIn(layers)).toBeNull()
   })
 })
 

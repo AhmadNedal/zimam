@@ -6,11 +6,11 @@ import { generatedRules } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
 import { readFileSummaries, type ChangedFileSummary } from '@/lib/pull'
 import { sameRef, subjectKey } from '@/lib/refs'
-import { unmerged, type Layer } from '@/lib/stack'
+import { layerUnder, unmerged, type Layer } from '@/lib/stack'
 import { BASE, changeKey, readFile, type Reading } from '@/lib/ticks'
 
 import { client } from './data'
-import { generatedByText, pull, ticksIn, viewedWholly } from './pull'
+import { generatedByText, pull, ticksIn, viewedOfAll } from './pull'
 import { settings } from './settings'
 import { pullPart, showPull } from './view'
 
@@ -21,13 +21,22 @@ export const openLayer = computed(() => {
   return (open && openStack.value?.layers.find((layer) => sameRef(layer.ref, open.ref))) ?? null
 })
 
-/** Opens the layer below the open one, or above it, on the part that's open: false at either end. */
+/** The layer the open one goes into, while that one is still to merge. */
+export const layerBelow = computed(() =>
+  openStack.value && openLayer.value ? layerUnder(openStack.value, openLayer.value) : null,
+)
+
+/** Opens another layer of the stack, on the part that's open. */
+export function showLayer(layer: Layer) {
+  if (layer !== openLayer.value) showPull(layer.ref, pullPart.value)
+}
+
+/** Opens the layer below the open one, or above it: false at either end. */
 export function stepLayer(by: -1 | 1): boolean {
   const at = openLayer.value
   const next = at && openStack.value?.layers.find((layer) => layer.position === at.position + by)
-  if (!next) return false
-  showPull(next.ref, pullPart.value)
-  return true
+  if (next) showLayer(next)
+  return !!next
 }
 
 // --- How much of each layer the reader viewed ----------------------------------------------------------------------
@@ -82,7 +91,6 @@ export function readLayers() {
 
 async function readFilesOf(gh: GitHub, layers: Layer[]) {
   const repo = layers[0].ref.repo
-  // Every layer's .gitattributes in one read, beside each one's files.
   const attributes = readTexts(
     gh,
     repo,
@@ -145,12 +153,12 @@ function readingIn(layer: Layer, file: ChangedFileSummary): Reading | undefined 
   return readFile(ticksIn(key, file.path), others, { from: BASE, to }, base ?? undefined, onGitHub === 'DISMISSED')
 }
 
-/** A layer's progress: null for a merged or closed one, or one GitHub didn't list, undefined while it's read. */
-function progressOf(layer: Layer): Progress | null | undefined {
+/** A layer's progress: still being read, or null for a merged or closed one, or one GitHub didn't list. */
+function progressOf(layer: Layer): Progress | 'reading' | null {
   if (!unmerged(layer)) return null
-  if (layer === openLayer.value) return viewedWholly.value ?? undefined
+  if (layer === openLayer.value) return viewedOfAll.value ?? 'reading'
   const read = layerFiles.get(filesKey(layer))
-  if (read === undefined) return undefined
+  if (read === undefined) return 'reading'
   if (read === 'failed') return null
   const rules = generatedRules(read.attributes, settings.generated)
   const byText = generatedAt.get(layer.headOid)
@@ -159,7 +167,7 @@ function progressOf(layer: Layer): Progress | null | undefined {
   for (const file of read.files) {
     if (rules(file.path) ?? byText?.has(file.path)) continue
     const reading = readingIn(layer, file)
-    if (reading === undefined) return undefined
+    if (reading === undefined) return 'reading'
     of++
     if (reading === 'viewed') n++
   }
@@ -170,3 +178,16 @@ function progressOf(layer: Layer): Progress | null | undefined {
 export const progress = computed(
   () => new Map((openStack.value?.layers ?? []).map((layer) => [layer.position, progressOf(layer)])),
 )
+
+/** How many files of these layers still to merge are viewed, of how many, once that's known of each of them. */
+export function viewedIn(layers: Layer[]): Progress | null {
+  let n = 0
+  let of = 0
+  for (const layer of layers.filter(unmerged)) {
+    const found = progress.value.get(layer.position)
+    if (!found || found === 'reading') return null
+    n += found.n
+    of += found.of
+  }
+  return of ? { n, of } : null
+}

@@ -12,10 +12,9 @@ import { CHECK_LOOKS, PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
 import { MERGE_LOOKS } from '@/components/pull/looks'
 import { shownPart } from '@/components/pull/parts'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
-import { blockers, mergedWith, type Blocker, type Layer } from '@/lib/stack'
+import { mergeOf, type Blocker, type Layer } from '@/lib/stack'
 import { formatHash, formatList, formatNumber } from '@/locale'
-import { openLayer, openStack, progress, readLayers } from '@/stores/stack'
-import { pullPart, showPull } from '@/stores/view'
+import { openLayer, openStack, progress, readLayers, showLayer, viewedIn } from '@/stores/stack'
 
 const { t } = useI18n()
 
@@ -28,9 +27,12 @@ watch(
   { immediate: true },
 )
 
-// The layers from the top down, with how much of each the reader viewed.
+// The layers from the top down, with how much of each the reader viewed, once it's read.
 const rows = computed(() =>
-  (openStack.value?.layers ?? []).toReversed().map((layer) => ({ layer, viewed: progress.value.get(layer.position) })),
+  (openStack.value?.layers ?? []).toReversed().map((layer) => {
+    const found = progress.value.get(layer.position)
+    return { layer, viewed: found === 'reading' ? null : (found ?? null) }
+  }),
 )
 const number = (layer: Layer) => formatHash(layer.ref.number)
 const numbers = (layers: Layer[]) => formatList(layers.map(number))
@@ -39,40 +41,18 @@ const numbers = (layers: Layer[]) => formatList(layers.map(number))
 const SAID = ['approved', 'changes', 'required'] as const
 const reviewOf = (layer: Layer) => SAID.find((review) => review === layer.review) ?? null
 
-function open(layer: Layer) {
-  if (layer !== openLayer.value) showPull(layer.ref, pullPart.value)
-}
-
 /** What merging the open layer merges, and what stands in its way, for the box under the layers. */
 const merging = computed(() => {
-  const stack = openStack.value
-  const layer = openLayer.value
-  const set = stack && layer ? mergedWith(stack, layer) : []
-  if (!stack || !layer || !set.length) return null
-  const found = blockers(set)
-  const progressOf = set.map((each) => progress.value.get(each.position))
-  const known = progressOf.every((each) => !!each)
-  return {
-    layer,
-    below: set.slice(0, -1),
-    base: stack.base,
-    blockers: found,
-    checks: set.every((each) => each.checks === 'success' || each.checks === null)
-      ? ('pass' as const)
-      : set.some((each) => each.checks === 'pending')
-        ? ('running' as const)
-        : null,
-    running: set.filter((each) => each.checks === 'pending'),
-    reviews: found.some(({ blocker }) => blocker === 'changes' || blocker === 'required')
-      ? null
-      : set.every((each) => each.review === 'approved')
-        ? ('approved' as const)
-        : ('optional' as const),
-    viewed: known
-      ? progressOf.reduce((sum, each) => ({ n: sum.n + each!.n, of: sum.of + each!.of }), { n: 0, of: 0 })
-      : null,
-    set,
-  }
+  const merge = openStack.value && openLayer.value ? mergeOf(openStack.value, openLayer.value) : null
+  return (
+    merge && {
+      ...merge,
+      layer: merge.layers.at(-1)!,
+      below: merge.layers.slice(0, -1),
+      running: merge.layers.filter((layer) => layer.checks === 'pending'),
+      viewed: viewedIn(merge.layers),
+    }
+  )
 })
 
 const BLOCKER_ICONS: Record<Blocker, string> = {
@@ -108,7 +88,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
           type="button"
           class="cover min-w-0 flex-1 py-3 text-start"
           :aria-current="layer === openLayer ? 'page' : undefined"
-          @click="open(layer)"
+          @click="showLayer(layer)"
         >
           <span class="flex min-w-0 items-baseline gap-1.5">
             <span class="shrink-0 font-mono text-[12px] text-muted">{{ number(layer) }}</span>
@@ -175,7 +155,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
           <template #layers>{{ numbers(merging.below) }}</template>
           <template #base
             ><code class="rounded-sm bg-elevated px-1 font-mono text-[12px]" dir="ltr">{{
-              merging.base
+              openStack.base
             }}</code></template
           >
         </i18n-t>
@@ -194,19 +174,19 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
             >
           </i18n-t>
         </li>
-        <li v-if="merging.checks === 'pass'" class="flex gap-1.5 text-toned">
+        <li v-if="merging.checks === 'passing'" class="flex gap-1.5 text-toned">
           <UIcon :name="CHECK_LOOKS.success.icon" class="mt-px size-3.5 shrink-0" />
-          {{ t('pull.stack.checksPass', { layers: numbers(merging.set) }) }}
+          {{ t('pull.stack.checksPass', { layers: numbers(merging.layers) }) }}
         </li>
         <li v-else-if="merging.checks === 'running'" class="flex gap-1.5 text-toned">
           <UIcon :name="CHECK_LOOKS.pending.icon" class="mt-px size-3.5 shrink-0 text-warning" />
           {{ t('pull.stack.checksRunning', { layers: numbers(merging.running) }) }}
         </li>
-        <li v-if="merging.reviews" class="flex gap-1.5 text-toned">
+        <li v-if="merging.reviews !== 'blocked'" class="flex gap-1.5 text-toned">
           <UIcon :name="REVIEW_LOOKS[merging.reviews].icon" class="mt-px size-3.5 shrink-0" />
           {{
             merging.reviews === 'approved'
-              ? t('pull.stack.approved', { layers: numbers(merging.set) })
+              ? t('pull.stack.approved', { layers: numbers(merging.layers) })
               : t('pull.stack.noReview')
           }}
         </li>
@@ -216,7 +196,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
             t('pull.stack.viewedIn', {
               n: formatNumber(merging.viewed.n),
               of: formatNumber(merging.viewed.of),
-              layers: numbers(merging.set),
+              layers: numbers(merging.layers),
             })
           }}
         </li>

@@ -1,0 +1,29 @@
+<script setup lang="ts">
+// A pull request's place in its stack, like "2 of 4", on its row. A click narrows the list to the stack, bottom first.
+import UIcon from '@nuxt/ui/components/Icon.vue'
+import type { Component } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import { formatHash, formatNumber } from '@/locale'
+import { showItems } from '@/stores/view'
+import type { StackPlace } from '@/types'
+
+/** `stack`: the stack as the list's filter names it. `tip`: the row's tooltip, drawn once the row is armed. */
+defineProps<{ place: StackPlace; stack: string; tip: Component }>()
+const { t } = useI18n()
+</script>
+
+<template>
+  <component :is="tip" :text="t('item.stack.show', { n: formatHash(place.number) })">
+    <button
+      type="button"
+      class="tap inline-flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 font-mono text-xs text-toned tabular-nums ring ring-default focus-ring transition-colors ring-inset hover:text-highlighted hover:ring-accented"
+      @click="showItems({ stack: [stack], sort: 'stack' })"
+    >
+      <UIcon name="i-octicon-stack-16" class="size-3.5" />
+      <span>{{
+        t('item.stack.place', { position: formatNumber(place.position), size: formatNumber(place.size) })
+      }}</span>
+    </button>
+  </component>
+</template>

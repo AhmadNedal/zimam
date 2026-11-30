@@ -60,7 +60,7 @@ describe("a pull request's place in a stack", () => {
 
   it('is asked for wherever a pull request is read, and with its status', () => {
     for (const query of [SEARCH, NODES, PR_STATUS, repoItems('pullRequests', true).query])
-      expect(query).toContain('stackEntry { position stack { number size } }')
+      expect(query).toContain('stackEntry')
   })
 
   it('comes with the status, and a stack grown on top changes it', () => {

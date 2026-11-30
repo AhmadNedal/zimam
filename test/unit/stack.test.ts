@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { blockers, layerUnder, mergedWith, toStack, type Layer, type RawStack } from '@/lib/stack'
+import { layerUnder, mergeOf, toStack, type Layer, type RawStack } from '@/lib/stack'
 
 const REPO = 'acme/web'
 
@@ -57,14 +57,16 @@ describe('reading a stack', () => {
   })
 })
 
+const checks = (state: string) => ({ lastCommit: { nodes: [{ commit: { statusCheckRollup: { state } } }] } })
+
 describe('merging a layer', () => {
   const stack = stackOf(entry(11, 1, { state: 'MERGED' }), entry(12, 2), entry(13, 3), entry(14, 4))
   const [first, second, third] = stack.layers
 
   it('merges the layers below it still to merge, bottom first, and it last', () => {
-    expect(at(mergedWith(stack, third))).toEqual([12, 13])
-    expect(at(mergedWith(stack, second))).toEqual([12])
-    expect(mergedWith(stack, first)).toEqual([])
+    expect(at(mergeOf(stack, third)!.layers)).toEqual([12, 13])
+    expect(at(mergeOf(stack, second)!.layers)).toEqual([12])
+    expect(mergeOf(stack, first)).toBeNull()
   })
 
   it('goes into the layer below while that one is still to merge, and into the base once it merged', () => {
@@ -76,11 +78,25 @@ describe('merging a layer', () => {
   it('says what keeps each layer from merging', () => {
     const blocked = stackOf(
       entry(11, 1, { mergeable: 'CONFLICTING', reviewDecision: 'REVIEW_REQUIRED' }),
-      entry(12, 2, { isDraft: true, lastCommit: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] } }),
+      entry(12, 2, { isDraft: true, ...checks('FAILURE') }),
       entry(13, 3, { reviewDecision: 'CHANGES_REQUESTED' }),
       entry(14, 4, { reviewDecision: 'APPROVED' }),
     )
-    const found = blockers(blocked.layers).map(({ layer, blocker }) => `${layer.ref.number} ${blocker}`)
-    expect(found).toEqual(['11 conflicts', '11 required', '12 draft', '12 failing', '13 changes'])
+    const merge = mergeOf(blocked, blocked.layers[3])!
+    expect(merge.blockers.map(({ layer, blocker }) => `${layer.ref.number} ${blocker}`)).toEqual([
+      '11 conflicts',
+      '11 required',
+      '12 draft',
+      '12 failing',
+      '13 changes',
+    ])
+    expect(merge).toMatchObject({ checks: 'failing', reviews: 'blocked' })
+  })
+
+  it('tells checks still running from passing ones, and approval everywhere from none needed', () => {
+    const running = stackOf(entry(11, 1, checks('PENDING')), entry(12, 2, checks('FAILURE')), entry(13, 3))
+    expect(mergeOf(running, running.layers[2])).toMatchObject({ checks: 'running', reviews: 'optional' })
+    const approved = stackOf(entry(11, 1, { reviewDecision: 'APPROVED', lastCommit: { nodes: [] } }))
+    expect(mergeOf(approved, approved.layers[0])).toMatchObject({ checks: 'passing', reviews: 'approved' })
   })
 })

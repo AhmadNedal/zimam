@@ -6,16 +6,7 @@ import type { Changes, Heads } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
 import { client, items, repos, status } from '@/stores/data'
-import {
-  filesState,
-  generatedByText,
-  pageParts,
-  pull,
-  refreshPull,
-  runs,
-  shownFiles,
-  viewedWholly,
-} from '@/stores/pull'
+import { filesState, generatedByText, pageParts, pull, refreshPull, runs, shownFiles, viewedOfAll } from '@/stores/pull'
 import { settings } from '@/stores/settings'
 import { openPull, pullPart, pullScope } from '@/stores/view'
 import type { Item, Repo } from '@/types'
@@ -797,7 +788,7 @@ describe('a pull request in a stack', () => {
     github.changes.set('h1', { mergeBase: 'base', files: ['gen.ts', 'one.ts', 'two.ts'].map(file), capped: false })
     github.texts.set('h1:gen.ts', '// @generated\n')
     await opened(pullAt('h1', { stack, files: [{ path: 'two.ts', viewedOnGitHub: 'VIEWED' }] }))
-    expect(viewedWholly.value).toEqual({ n: 1, of: 2 })
+    expect(viewedOfAll.value).toEqual({ n: 1, of: 2 })
     expect(generatedByText.value).toEqual({ head: 'h1', paths: new Set(['gen.ts']) })
   })
 })

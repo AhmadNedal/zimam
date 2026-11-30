@@ -132,6 +132,10 @@ function nameOf(event: KeyboardEvent): string {
 /** Whether a key comes with Ctrl, ⌘ or Alt: then it's the browser's or the system's. Shift makes a capital. */
 export const modified = (event: KeyboardEvent) => event.ctrlKey || event.metaKey || event.altKey
 
+/** A click with the main button and no key held: Zimam answers it itself, where the browser answers any other. */
+export const plainClick = (event: MouseEvent) =>
+  event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+
 /** Whether the page has no focus of its own: nothing, or the body. */
 export const nothingFocused = () => !document.activeElement || document.activeElement === document.body
 

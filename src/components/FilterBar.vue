@@ -12,7 +12,7 @@ import ChoiceGroup from '@/components/ChoiceGroup.vue'
 import FacetMenu, { type Option } from '@/components/FacetMenu.vue'
 import { useKeys } from '@/components/keys'
 import { pressed } from '@/components/pressed'
-import { CHOICES, NONE, singlePick, SORTS, toggleValue, type Facet } from '@/lib/filters'
+import { CHOICES, NONE, singlePick, SORTS, stackName, toggleValue, type Facet } from '@/lib/filters'
 import { formatNumber } from '@/locale'
 import { displayRepo, historyPercent, owners, people, status } from '@/stores/data'
 import {
@@ -75,8 +75,8 @@ const menus = computed(() => {
 // A stack has no menu: a row's stack picks it, and its button here unpicks it.
 const stacks = computed(() =>
   filters.stack.map((value) => {
-    const at = value.lastIndexOf('#')
-    return { value, label: `${displayRepo(value.slice(0, at))}#${value.slice(at + 1)}` }
+    const { repo, number } = stackName(value)
+    return { value, label: `${displayRepo(repo)}#${number}` }
   }),
 )
 

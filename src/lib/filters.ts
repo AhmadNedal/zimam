@@ -34,6 +34,12 @@ export const NONE = '-'
 /** A stack as the list's filter names it: its repository's full name, and its number. */
 export const stackValue = (repo: string, number: number) => `${repo}#${number}`
 
+/** The repository and the number a stack's value names. */
+export function stackName(value: string): { repo: string; number: string } {
+  const at = value.lastIndexOf('#')
+  return { repo: value.slice(0, at), number: value.slice(at + 1) }
+}
+
 export interface Filters {
   kind: ListedKind[]
   state: ItemState[]
@@ -407,9 +413,19 @@ function matchesText(item: ListItem, facts: Facts, terms: string[], ctx: Context
   return true
 }
 
-// Values are compared without case. A repository matches by its full name or its name alone, a stack by those with
-// its number or by its number alone, and `@me` is whoever the token belongs to, so `involves:@me` is anything that
-// involves them.
+const withoutOwner = (repo: string) => repo.slice(repo.indexOf('/') + 1)
+
+/** The shorter names a value goes by too: a repository's name alone, a stack's number with that or alone. */
+const SHORTER: Partial<Record<Facet, (held: string) => string[]>> = {
+  repo: (held) => [withoutOwner(held)],
+  stack: (held) => {
+    const { repo, number } = stackName(held)
+    return [`${withoutOwner(repo)}#${number}`, `#${number}`, number]
+  },
+}
+
+// Values are compared without case, by their whole or a shorter name, and `@me` is whoever the token belongs to, so
+// `involves:@me` is anything that involves them.
 function holds(values: Values, facet: Facet, wanted: string, ctx: Context): boolean {
   if (facet === 'me' && wanted === '@me') return values.me.length > 0
   const target = (
@@ -418,9 +434,7 @@ function holds(values: Values, facet: Facet, wanted: string, ctx: Context): bool
   if (!target) return false
   return values[facet].some((held) => {
     const lower = held.toLowerCase()
-    if (lower === target) return true
-    if (facet === 'stack' && lower.slice(lower.lastIndexOf('#') + 1) === target.replace(/^#/, '')) return true
-    return (facet === 'repo' || facet === 'stack') && lower.slice(lower.indexOf('/') + 1) === target
+    return lower === target || !!SHORTER[facet]?.(lower).includes(target)
   })
 }
 
@@ -492,7 +506,7 @@ export function applyFilters(all: Iterable<ListItem>, filters: Filters, ctx: Con
       items.push(item)
     }
   }
-  return { items: sortItems(items, filters.sort), counts }
+  return { items: sortItems(items, filters.sort, pass), counts }
 }
 
 /** Tells whether one item matches the filters, the way the list decides it. */
@@ -534,26 +548,32 @@ function readiness(item: ListItem): number {
   return item.review === 'approved' ? 0 : 1
 }
 
-// Items sort by their times as numbers, read once for each.
+// Items sort by what they hold, read once for each: their times as numbers, and their values.
 interface Sorted {
   item: ListItem
   facts: Facts
+  values: Values
 }
 
 const latest = (a: Sorted, b: Sorted) => b.facts.updated - a.facts.updated
+const by = (compare: (a: Sorted, b: Sorted) => number) => (sorted: Sorted[]) => sorted.toSorted(compare)
 
-const SORTERS: Record<Exclude<Sort, 'stack'>, (a: Sorted, b: Sorted) => number> = {
-  updated: latest,
-  ready: (a, b) => readiness(a.item) - readiness(b.item) || latest(a, b),
-  created: (a, b) => b.facts.created - a.facts.created,
-  oldest: (a, b) => a.facts.created - b.facts.created,
-  comments: (a, b) => b.item.comments - a.item.comments || latest(a, b),
-  quiet: (a, b) => a.facts.updated - b.facts.updated,
+const ORDERS: Record<Sort, (sorted: Sorted[]) => Sorted[]> = {
+  updated: by(latest),
+  ready: by((a, b) => readiness(a.item) - readiness(b.item) || latest(a, b)),
+  created: by((a, b) => b.facts.created - a.facts.created),
+  oldest: by((a, b) => a.facts.created - b.facts.created),
+  comments: by((a, b) => b.item.comments - a.item.comments || latest(a, b)),
+  quiet: by((a, b) => a.facts.updated - b.facts.updated),
+  stack: byStack,
 }
 
-function sortItems(items: ListItem[], sort: Sort): ListItem[] {
-  const sorted = items.map((item) => ({ item, facts: factsOf(item) }))
-  return (sort === 'stack' ? byStack(sorted) : sorted.toSorted(SORTERS[sort])).map((each) => each.item)
+function sortItems(items: ListItem[], sort: Sort, pass: Pass): ListItem[] {
+  const sorted = items.map((item) => {
+    const facts = factsOf(item)
+    return { item, facts, values: facetValues(item, facts, pass) }
+  })
+  return ORDERS[sort](sorted).map((each) => each.item)
 }
 
 /**
@@ -561,19 +581,20 @@ function sortItems(items: ListItem[], sort: Sort): ListItem[] {
  * latest updated one would be.
  */
 function byStack(sorted: Sorted[]): Sorted[] {
-  const groupOf = ({ item }: Sorted) => (item.stack ? `${item.repoId} ${item.stack.number}` : item.id)
+  const groupOf = (each: Sorted) => each.values.stack[0] ?? each.item.id
   const latestIn = new Map<string, number>()
   for (const each of sorted) {
     const group = groupOf(each)
     latestIn.set(group, Math.max(latestIn.get(group) ?? -Infinity, each.facts.updated))
   }
+  const position = (each: Sorted) => each.item.stack?.position ?? 0
   return sorted
     .map((each) => ({ each, group: groupOf(each) }))
     .toSorted(
       (a, b) =>
         latestIn.get(b.group)! - latestIn.get(a.group)! ||
         (a.group < b.group ? -1 : a.group > b.group ? 1 : 0) ||
-        (a.each.item.stack?.position ?? 0) - (b.each.item.stack?.position ?? 0),
+        position(a.each) - position(b.each),
     )
     .map(({ each }) => each)
 }

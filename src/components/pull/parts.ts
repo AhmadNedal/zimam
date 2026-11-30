@@ -8,7 +8,7 @@ import { columnOpen } from '@/components/pull/column'
 import { isPost } from '@/lib/pull'
 import type { PullPart } from '@/lib/refs'
 import { freshCounts, pageParts, pull, runs, shownEntries, shownFiles, subject, viewed } from '@/stores/pull'
-import { openStack, progress } from '@/stores/stack'
+import { openStack, viewedIn } from '@/stores/stack'
 import { large } from '@/stores/ui'
 import { pullPart } from '@/stores/view'
 
@@ -52,17 +52,6 @@ interface Facts {
   viewed: { n: number; of: number } | null
 }
 
-/** How many files of the stack's layers still to merge are viewed, once that's known of each of them. */
-const stackViewed = computed(() => {
-  let n = 0
-  let of = 0
-  for (const found of progress.value.values()) {
-    if (found === undefined) return null
-    n += found?.n ?? 0
-    of += found?.of ?? 0
-  }
-  return of ? { n, of } : null
-})
 export const parts = computed(() => {
   const current = subject.value
   const fresh = freshCounts.value
@@ -82,7 +71,12 @@ export const parts = computed(() => {
       fresh: 0,
       alert: checks && checks !== 'success' ? CHECK_LOOKS[checks] : null,
     },
-    stack: { ...none, count: openStack.value?.layers.length ?? null, fresh: 0, viewed: stackViewed.value },
+    stack: {
+      ...none,
+      count: openStack.value?.layers.length ?? null,
+      fresh: 0,
+      viewed: viewedIn(openStack.value?.layers ?? []),
+    },
   }
   return pageParts.value.map((part) => ({ part, icon: ICONS[part], ...facts[part] }))
 })

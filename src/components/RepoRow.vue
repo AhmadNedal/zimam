@@ -35,6 +35,7 @@ import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useArming } from '@/components/armed'
+import { plainClick } from '@/components/keys'
 import { DOT } from '@/components/looks'
 import WeekBars from '@/components/WeekBars.vue'
 import { statusOf, type Filters } from '@/lib/filters'
@@ -81,7 +82,7 @@ type Shown = (typeof counts.value)[number]
 
 // A click opens the list in place. With a modifier key or the middle button, the browser opens the link itself.
 function follow(event: MouseEvent, filters: Partial<Filters>) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  if (!plainClick(event)) return
   event.preventDefault()
   showItems(filters)
 }

@@ -95,12 +95,6 @@ export function toStack(raw: RawStack | null | undefined, repo: string): Stack |
 /** Whether a layer is still to merge: open, or a draft. */
 export const unmerged = (layer: Layer) => layer.state === 'open' || layer.state === 'draft'
 
-/** What merging a layer merges: the layers below it still to merge, bottom first, then it. None once it's merged. */
-export function mergedWith(stack: Stack, layer: Layer): Layer[] {
-  if (!unmerged(layer)) return []
-  return stack.layers.filter((each) => each.position <= layer.position && unmerged(each))
-}
-
 /** The layer a layer goes into, while that one is still to merge: once it merges, GitHub moves the base down. */
 export const layerUnder = (stack: Stack, layer: Layer) =>
   stack.layers.find((each) => each.position === layer.position - 1 && each.head === layer.base && unmerged(each)) ??
@@ -109,15 +103,42 @@ export const layerUnder = (stack: Stack, layer: Layer) =>
 /** What keeps a layer, and the layers merging it takes along, from merging. */
 export type Blocker = 'draft' | 'conflicts' | 'failing' | 'changes' | 'required'
 
-/** What keeps each of these layers from merging, layer by layer, bottom first. */
-export function blockers(layers: Layer[]): { layer: Layer; blocker: Blocker }[] {
-  return layers.flatMap((layer) => {
-    const found: Blocker[] = []
-    if (layer.state === 'draft') found.push('draft')
-    if (layer.merge === 'conflicts') found.push('conflicts')
-    if (layer.checks === 'failure') found.push('failing')
-    if (layer.review === 'changes') found.push('changes')
-    if (layer.review === 'required') found.push('required')
-    return found.map((blocker) => ({ layer, blocker }))
-  })
+/**
+ * How merging a layer stands: the layers it merges, bottom first and it last, what keeps each from merging, and how
+ * their checks and reviews stand besides. None once it's merged or closed.
+ */
+export interface Merging {
+  layers: Layer[]
+  blockers: { layer: Layer; blocker: Blocker }[]
+  /** Passing where every layer passes or has none; running while any runs; failing ones are blockers. */
+  checks: 'passing' | 'running' | 'failing'
+  /** Approved where every layer is; optional where none asks for more; blocked ones are blockers. */
+  reviews: 'approved' | 'optional' | 'blocked'
+}
+
+export function mergeOf(stack: Stack, layer: Layer): Merging | null {
+  if (!unmerged(layer)) return null
+  const layers = stack.layers.filter((each) => each.position <= layer.position && unmerged(each))
+  const found = layers.flatMap((each) => blockersOf(each).map((blocker) => ({ layer: each, blocker })))
+  const blocked = (blockers: Blocker[]) => found.some(({ blocker }) => blockers.includes(blocker))
+  return {
+    layers,
+    blockers: found,
+    checks: layers.some((each) => each.checks === 'pending') ? 'running' : blocked(['failing']) ? 'failing' : 'passing',
+    reviews: blocked(['changes', 'required'])
+      ? 'blocked'
+      : layers.every((each) => each.review === 'approved')
+        ? 'approved'
+        : 'optional',
+  }
+}
+
+function blockersOf(layer: Layer): Blocker[] {
+  const found: Blocker[] = []
+  if (layer.state === 'draft') found.push('draft')
+  if (layer.merge === 'conflicts') found.push('conflicts')
+  if (layer.checks === 'failure') found.push('failing')
+  if (layer.review === 'changes') found.push('changes')
+  if (layer.review === 'required') found.push('required')
+  return found
 }

@@ -13,17 +13,17 @@ import { useI18n } from 'vue-i18n'
 
 import { useArming } from '@/components/armed'
 import CheckRuns from '@/components/CheckRuns.vue'
-import { stepOf } from '@/components/keys'
+import { plainClick, stepOf } from '@/components/keys'
 import LabelTag from '@/components/LabelTag.vue'
 import { BRANCH_LOOK, CHECK_LOOKS, ISSUE_LOOKS, PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
-import { stackValue } from '@/lib/filters'
+import StackChip from '@/components/StackChip.vue'
 import { pullState, stateOf } from '@/lib/queries'
 import { formatHash, formatList, formatNumber, fullDate, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { FRESH_MS, itemBranches, itemRef, layersUnder } from '@/stores/data'
+import { FRESH_MS, itemBranches, itemRef, layersUnder, stackOf } from '@/stores/data'
 import { settings } from '@/stores/settings'
-import { showCompare, showIssue, showItems, showPull } from '@/stores/view'
+import { showCompare, showIssue, showPull } from '@/stores/view'
 import type { ListItem } from '@/types'
 
 const props = defineProps<{ item: ListItem; repoName: string; archived?: boolean; fresh?: boolean; opened?: boolean }>()
@@ -69,20 +69,13 @@ const review = computed(() => {
 })
 const diff = computed(() => (open.value && settings.show.size ? props.item.diff : null))
 const checksLabel = computed(() => t('checks.show', { state: t(`filters.checks.${props.item.checks}`) }))
-const STACK_BUTTON =
-  'tap inline-flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 font-mono text-xs text-toned tabular-nums ring ring-default ring-inset focus-ring transition-colors hover:text-highlighted hover:ring-accented'
 const CHECKS_BUTTON =
   'tap flex rounded-sm focus-ring transition-colors hover:text-highlighted focus-visible:outline-offset-2'
 const updated = computed(() => relativeTime(Date.parse(props.item.updatedAt), now.value))
 
-// A pull request in a stack says where, and narrows the list to the stack when its place is clicked. An open one waits
-// on the open ones below it, which merge with it.
-const stack = computed(() => props.item.stack ?? null)
+// A pull request in a stack says where. An open one waits on the open ones below it, which merge with it.
+const stack = computed(() => stackOf(props.item))
 const waitsOn = computed(() => (open.value ? layersUnder(props.item).map((layer) => formatHash(layer.number)) : []))
-function showStack() {
-  const repo = itemRef(props.item)?.repo
-  if (repo && stack.value) showItems({ stack: [stackValue(repo, stack.value.number)], sort: 'stack' })
-}
 
 const FACES = 3
 const faces = computed(() => props.item.assignees.slice(0, FACES))
@@ -96,7 +89,7 @@ const moreLabels = computed(() => props.item.labels.slice(LABELS).map((label) =>
 // its repository's default branch on the same kind of page. Clicked with a key held or the middle button, each opens
 // on GitHub in a new tab.
 function read(event: MouseEvent): boolean {
-  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false
+  if (!plainClick(event)) return false
   const branches = itemBranches(props.item)
   if (branches) {
     showCompare(branches)
@@ -180,14 +173,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
           ><span class="sr-only" dir="auto">{{ stateText }}: </span><template v-if="compact">{{ item.title }}</template
           ><bdi v-else>{{ item.title }}</bdi></a
         >
-        <component :is="tip" v-if="stack && compact" :text="t('item.stack.show', { n: formatHash(stack.number) })">
-          <button type="button" :class="STACK_BUTTON" @click="showStack">
-            <UIcon name="i-octicon-stack-16" class="size-3.5" />
-            <span>{{
-              t('item.stack.place', { position: formatNumber(stack.position), size: formatNumber(stack.size) })
-            }}</span>
-          </button>
-        </component>
+        <StackChip v-if="stack && compact" :place="item.stack!" :stack="stack" :tip="tip" />
         <template v-if="settings.show.labels">
           <LabelTag v-for="label in labels" :key="label.name" :label="label" class="shrink-0" />
           <component :is="tip" v-if="moreLabels.length" :text="formatList(moreLabels)">
@@ -203,17 +189,10 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
         <span class="font-mono text-xs text-toned" dir="ltr"
           >{{ repoName }}<span v-if="item.number !== null" class="text-muted">#{{ item.number }}</span></span
         >
-        <component :is="tip" v-if="stack" :text="t('item.stack.show', { n: formatHash(stack.number) })">
-          <button type="button" :class="STACK_BUTTON" @click="showStack">
-            <UIcon name="i-octicon-stack-16" class="size-3.5" />
-            <span>{{
-              t('item.stack.place', { position: formatNumber(stack.position), size: formatNumber(stack.size) })
-            }}</span>
-          </button>
-        </component>
+        <StackChip v-if="stack" :place="item.stack!" :stack="stack" :tip="tip" />
         <span v-if="waitsOn.length">{{ t('item.stack.waitsOn', { numbers: formatList(waitsOn) }) }}</span>
         <span v-if="archived">{{ t('item.archived') }}</span>
-        <!-- Out of the Tab order, like the faces: the row's stops are its title and its checks. -->
+        <!-- Out of the Tab order, like the faces: the row's stops are its title, its stack and its checks. -->
         <!-- A branch in the list is the reader's own, which needs no name. -->
         <i18n-t v-if="settings.show.author && item.author && !branch" keypath="item.by" tag="span" scope="global">
           <template #login>

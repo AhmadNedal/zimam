@@ -6,6 +6,7 @@ import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { plainClick } from '@/components/keys'
 import { PULL_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
 import ChangeSize from '@/components/pull/ChangeSize.vue'
@@ -14,11 +15,9 @@ import StatePill from '@/components/pull/StatePill.vue'
 import StatusChips from '@/components/pull/StatusChips.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
 import { headLabel } from '@/lib/pull'
-import { layerUnder } from '@/lib/stack'
 import { formatHash, formatNumber } from '@/locale'
 import { pull } from '@/stores/pull'
-import { openLayer, openStack } from '@/stores/stack'
-import { pullPart, showPull } from '@/stores/view'
+import { layerBelow, showLayer } from '@/stores/stack'
 
 const { t } = useI18n()
 
@@ -27,12 +26,11 @@ const standing = computed(() => ({ look: PULL_LOOKS[state.value], text: t(`pull.
 const head = computed(() => pull.value && headLabel(pull.value))
 const who = computed(() => (state.value === 'merged' ? pull.value?.mergedBy : pull.value?.post.author) ?? null)
 
-const under = computed(() => (openStack.value && openLayer.value ? layerUnder(openStack.value, openLayer.value) : null))
-// A plain click opens it here, on the part open; with a key held, or the middle button, GitHub has it.
-function openUnder(event: MouseEvent) {
-  if (!under.value || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+// The layer below opens here; with a key held, or the middle button, on GitHub.
+function openBelow(event: MouseEvent) {
+  if (!layerBelow.value || !plainClick(event)) return
   event.preventDefault()
-  showPull(under.value.ref, pullPart.value)
+  showLayer(layerBelow.value)
 }
 </script>
 
@@ -55,13 +53,13 @@ function openUnder(event: MouseEvent) {
           <template #n>{{ formatNumber(pull.commitCount) }}</template>
           <template #base
             ><a
-              v-if="under"
-              :href="under.url"
+              v-if="layerBelow"
+              :href="layerBelow.url"
               class="me-1 rounded-sm font-mono text-[12px] text-primary focus-ring hover:underline"
               dir="ltr"
-              :aria-label="t('pull.stack.under', { n: formatHash(under.ref.number) })"
-              @click="openUnder"
-              >#{{ under.ref.number }}</a
+              :aria-label="t('pull.stack.under', { n: formatHash(layerBelow.ref.number) })"
+              @click="openBelow"
+              >#{{ layerBelow.ref.number }}</a
             ><code class="rounded-sm bg-elevated px-1.5 py-0.5 font-mono text-[12px] text-toned" dir="ltr">{{
               pull.base
             }}</code></template

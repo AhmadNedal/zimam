@@ -2,7 +2,7 @@ import { computed, reactive, ref, shallowRef, triggerRef, watch } from 'vue'
 
 import { deleteCache, seenKey } from '@/lib/cache'
 import { readCheckRuns, readCommitRuns, type CheckRuns } from '@/lib/checks'
-import type { Context } from '@/lib/filters'
+import { stackValue, type Context } from '@/lib/filters'
 import { createGitHub, type GitHub } from '@/lib/github'
 import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
 import { repoCommitUrl, type CompareAddress, type IssueRef } from '@/lib/refs'
@@ -48,13 +48,18 @@ export function displayRepo(fullName: string): string {
   return oneOwner.value ? (fullName.split('/')[1] ?? fullName) : fullName
 }
 
-/** The open pull requests of each stack the list holds, bottom first, by repository and stack number. */
+/** The stack a listed pull request is in, as the list's filter names it, or null. */
+export function stackOf(item: ListItem): string | null {
+  const repo = repos.value.get(item.repoId)
+  return repo && item.stack ? stackValue(repo.fullName, item.stack.number) : null
+}
+
+/** The open pull requests of each stack the list holds, bottom first, by stackOf(). */
 const stacks = computed(() => {
   const found = new Map<string, Item[]>()
   for (const item of items.value.values()) {
-    if (item.kind !== 'pr' || item.state !== 'open' || !item.stack) continue
-    const key = `${item.repoId} ${item.stack.number}`
-    found.set(key, [...(found.get(key) ?? []), item])
+    const stack = item.kind === 'pr' && item.state === 'open' ? stackOf(item) : null
+    if (stack) found.set(stack, [...(found.get(stack) ?? []), item])
   }
   for (const layers of found.values()) layers.sort((a, b) => a.stack!.position - b.stack!.position)
   return found
@@ -62,10 +67,9 @@ const stacks = computed(() => {
 
 /** The open pull requests below one in its stack, bottom first: they merge with it, so it waits on them. */
 export function layersUnder(item: ListItem): Item[] {
-  const place = item.stack
-  if (!place) return []
-  const layers = stacks.value.get(`${item.repoId} ${place.number}`) ?? []
-  return layers.filter((layer) => layer.stack!.position < place.position)
+  const stack = stackOf(item)
+  const position = item.stack?.position ?? 0
+  return stack ? (stacks.value.get(stack) ?? []).filter((layer) => layer.stack!.position < position) : []
 }
 
 export const people = computed(() => {
