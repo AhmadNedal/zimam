@@ -68,7 +68,7 @@ interface LayerFiles {
 const filesKey = (layer: Pick<Layer, 'id' | 'baseOid' | 'headOid'>) => `${layer.id} ${layer.baseOid} ${layer.headOid}`
 const layerFiles = shallowReactive(new Map<string, LayerFiles | 'failed'>())
 const filesAsked = new Set<string>()
-// The last read asked for of each layer's files: an answer to one asked for before it is old.
+// The last read asked for of each layer's files, until its own page brings them: an answer to any other is old.
 const filesReads = new Map<string, object>()
 // Files' versions by `commit:path`, null where GitHub couldn't give one: what a commit holds never changes.
 const versions = shallowReactive(new Map<string, string | null>())
@@ -80,13 +80,15 @@ watch(generatedByText, (found) => {
   if (found) generatedAt.set(found.head, new Set([...(generatedAt.get(found.head) ?? []), ...found.paths]))
 })
 
-// A layer's own page brings its GitHub ticks as they are now, newer than any read of them still on its way.
+// A layer's own page brings its GitHub ticks as they are now, newer than any read of them still on its way, whose
+// answer is dropped. Without a read to bring them into, the layer is read again as another layer's stack shows it.
 watch(pull, (shown) => {
-  const key = shown && filesKey(shown)
-  const read = key && layerFiles.get(key)
-  if (!shown || !key || !read || read === 'failed') return
-  filesReads.set(key, {})
-  layerFiles.set(key, { ...read, files: shown.files })
+  if (!shown) return
+  const key = filesKey(shown)
+  const read = layerFiles.get(key)
+  filesReads.delete(key)
+  if (read && read !== 'failed') layerFiles.set(key, { ...read, files: shown.files })
+  else filesAsked.delete(key)
 })
 
 // What one token sees, GitHub's ticks above all, isn't another's.
