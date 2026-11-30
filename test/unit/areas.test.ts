@@ -122,6 +122,82 @@ describe('a file’s area', () => {
     expect(place('lib/dates.ts')).toEqual({ area: 'code', why: { by: 'unplaced' } })
   })
 
+  it('reads a Node server’s folders before the browser app a bundler builds beside it', () => {
+    // Vite, React and Express in one project, with Vite's page at its root.
+    const place = reader({
+      '': folder(['package.json', 'vite.config.ts', 'index.html'], {
+        'package.json': pkg({ react: '19', express: '5', vite: '7' }),
+      }),
+    })
+    expect(place('server/api/books.ts')).toEqual({
+      area: 'backend',
+      why: { by: 'framework', framework: 'node', where: 'server/api/' },
+    })
+    expect(place('server.js').why).toEqual({ by: 'framework', framework: 'node', where: 'server.js' })
+    expect(place('src/main.ts')).toEqual({ area: 'frontend', why: { by: 'project', framework: 'spa', root: '' } })
+    expect(place('index.html').area).toBe('frontend')
+    // A bundler alone, as a library's, builds no browser app.
+    const library = reader({ '': folder(['package.json', 'vite.config.ts'], { 'package.json': pkg({ zod: '4' }) }) })
+    expect(library('src/index.ts')).toEqual({ area: 'code', why: { by: 'unplaced' } })
+  })
+
+  it('keeps the rest of a Node server on the backend, but what only a browser reads', () => {
+    const place = reader({ '': folder(['package.json', 'index.html'], { 'package.json': pkg({ express: '5' }) }) })
+    expect(place('routes/books.js')).toEqual({ area: 'backend', why: { by: 'project', framework: 'node', root: '' } })
+    expect(place('index.html')).toEqual({ area: 'frontend', why: { by: 'project', framework: 'site', root: '' } })
+    expect(place('views/books.css').area).toBe('frontend')
+  })
+
+  it('leaves a server language’s files to its framework, past a browser app beside it', () => {
+    const place = reader({
+      '': folder(['package.json', 'vite.config.ts', 'index.html', 'requirements.txt'], {
+        'package.json': pkg({ react: '19' }),
+        'requirements.txt': 'fastapi==0.115\n',
+      }),
+      'livestream/': folder(['go.mod', 'index.html'], { 'go.mod': 'require github.com/labstack/echo/v4 v4.13.0\n' }),
+    })
+    expect(place('api/books.py')).toEqual({
+      area: 'backend',
+      why: { by: 'framework', framework: 'python', where: '*.py' },
+    })
+    expect(place('src/App.tsx').area).toBe('frontend')
+    expect(place('livestream/main.go')).toEqual({
+      area: 'backend',
+      why: { by: 'project', framework: 'server', root: 'livestream/' },
+    })
+    expect(place('livestream/index.html').area).toBe('frontend')
+  })
+
+  it('reads code at the root by its project, and only tools’ own scripts there as tooling', () => {
+    const express = reader({ '': folder(['package.json'], { 'package.json': pkg({ express: '5' }) }) })
+    expect(express('index.js')).toEqual({
+      area: 'backend',
+      why: { by: 'framework', framework: 'node', where: 'index.js' },
+    })
+    expect(express('build.js')).toEqual({ area: 'config', why: { by: 'config' } })
+    expect(express('gulpfile.js').area).toBe('config')
+    const flask = reader({ '': folder(['requirements.txt'], { 'requirements.txt': 'flask==3.1\n' }) })
+    expect(flask('app.py')).toEqual({ area: 'backend', why: { by: 'framework', framework: 'python', where: '*.py' } })
+    expect(flask('noxfile.py').area).toBe('config')
+    expect(reader()('main.py')).toEqual({ area: 'code', why: { by: 'unplaced' } })
+  })
+
+  it('reads templates by their frameworks: Next’s MDX pages, and Phoenix’s EEx, a LiveView’s too', () => {
+    const place = reader({
+      '': folder(['package.json', 'next.config.mjs'], { 'package.json': pkg({ next: '15' }) }),
+      'chat/': folder(['mix.exs'], { 'mix.exs': '{:phoenix, "~> 1.7"}' }),
+    })
+    expect(place('pages/about.mdx').why).toEqual({ by: 'framework', framework: 'next', where: '*.mdx' })
+    expect(place('docs/intro.mdx').area).toBe('docs')
+    expect(place('chat/lib/chat_web/templates/layout/app.html.eex').area).toBe('frontend')
+    expect(place('chat/lib/chat_web/live/room_live.html.leex').why).toEqual({
+      by: 'framework',
+      framework: 'phoenix',
+      where: 'room_live.html.leex',
+    })
+    expect(place('chat/lib/chat_web/live/room_live.ex').area).toBe('code')
+  })
+
   it('leaves a project’s data files to what their paths say', () => {
     const place = reader({ '': folder(['nuxt.config.ts', 'package.json'], { 'package.json': pkg({ nuxt: '4' }) }) })
     expect(place('app/pages/index.vue').why).toEqual({ by: 'project', framework: 'nuxt', root: '' })
@@ -239,6 +315,8 @@ describe('the folders around the changed files', () => {
     expect(needsFolders('app/books.json')).toBe(true)
     expect(needsFolders('config/books.json')).toBe(false)
     expect(needsFolders('README.md')).toBe(false)
+    expect(needsFolders('pages/about.mdx')).toBe(true)
+    expect(needsFolders('lib/chat_web/templates/page/index.html.eex')).toBe(true)
     // Code in docs/ or examples/ may not be docs, as a repository's .gitattributes can say.
     expect(needsFolders('examples/shop/app/models/user.rb')).toBe(true)
     expect(needsFolders('src/app.test.ts')).toBe(false)

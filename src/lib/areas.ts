@@ -27,9 +27,9 @@ const FRAMEWORKS = [
   'android',
   'xcode',
   'remotion',
+  'node',
   'spa',
   'site',
-  'node',
   'ui',
   'python',
   'server',
@@ -171,7 +171,9 @@ const DATABASE = rx(
 const CODE =
   /\.(rb|py|js|mjs|cjs|ts|mts|cts|jsx|tsx|go|rs|java|kt|kts|swift|m|mm|c|cc|cpp|h|hpp|cs|php|ex|exs|erl|dart|scala|clj|lua|sh|bash|zsh|ps1|pl|r|jl|zig|nim|vue|svelte|astro|jbuilder|rabl|builder|storyboard|xib|prisma|graphql|gql|proto)$/
 const MARKUP =
-  /\.(css|scss|sass|less|styl|vue|svelte|astro|tsx|jsx|html?|erb|haml|slim|hbs|ejs|liquid|njk|jinja2?|twig|heex|cshtml|razor)$/
+  /\.(css|scss|sass|less|styl|vue|svelte|astro|tsx|jsx|html?|erb|haml|slim|hbs|ejs|liquid|njk|jinja2?|twig|heex|eex|leex|cshtml|razor)$/
+// Markdown with components: docs in docs' folders, content in content's, and elsewhere pages, which projects place.
+const MDX = /\.mdx$/
 // Templates a server renders can be any language's: these can only be the frontend's.
 const SURELY_FRONTEND = /\.(css|scss|sass|less|styl|vue|svelte|astro|tsx|jsx|html?)$/
 const SCRIPTS = /\.(sh|bash|zsh|fish|ps1|bat|cmd)$/
@@ -219,8 +221,12 @@ const DATA_FILES = /\.(csv|tsv|ndjson|jsonl|geojson|parquet|sqlite3?|db|xlsx?)$/
 const DATA_FOLDERS = /(^|\/)(content|data|_data|_posts|datasets?|seeds?|store|metadata)\//
 const FORMATS = /\.(json|ya?ml|xml|csv|tsv|txt|toml)$/
 
-// Tooling: folders of scripts at a repository's or a package's root, and scripts at the root.
-const TOOLING = /^((apps|packages|services)\/[^/]+\/)?(bin|scripts?|tooling|tools)\/|^[^/]+\.(sh|rb|py|mjs|js)$/
+// Tooling: folders of scripts at a repository's or a package's root, and the build and task scripts tools name at the
+// root. Other code at the root is its project's, as an Express app's index.js or a Flask app's app.py.
+const TOOLING = rx(
+  String.raw`^((apps|packages|services)/[^/]+/)?(bin|scripts?|tooling|tools)/`,
+  String.raw`^([Gg]ulpfile|[Gg]runtfile|[Dd]angerfile|build|release|publish|fabfile|noxfile|manage)\.([cm]?[jt]s|py|rb)$`,
+)
 const CONFIG = rx(
   String.raw`(^|/)\.[^/]+$`,
   String.raw`(^|/)\.(vscode|idea|devcontainer|husky|github|zed|claude|mise)/`,
@@ -365,10 +371,11 @@ const RULES: Record<Framework, Rule[]> = {
   ],
   phoenix: [
     [/^(.*\/)?(assets|priv\/static)\//, 'frontend'],
+    // Templates are the frontend's, a LiveView's too, whose modules serve both sides.
+    [/^(.*\/)?lib\/[^/]+_web\/.*(_html\.ex|\.(heex|eex|leex))$/, 'frontend', '{name}'],
     [/^(.*\/)?lib\/[^/]+_web\/live\//, 'code'],
     [/^(.*\/)?lib\/[^/]+_web\/components\//, 'frontend'],
-    [/^(.*\/)?lib\/[^/]+_web\/.*(_html\.ex|\.(heex|eex|leex))$/, 'frontend', '{name}'],
-    [/^.*\.(heex|eex)$/, 'frontend', '*{ext}'],
+    [/^.*\.(heex|eex|leex)$/, 'frontend', '*{ext}'],
     [/^config\/.*\.exs$/, 'config', 'config/'],
     [/^.*\.exs?$/, 'backend', '*{ext}'],
   ],
@@ -431,6 +438,7 @@ const RULES: Record<Framework, Rule[]> = {
   site: [[null, 'frontend']],
   node: [
     [/^(.*\/)?(server|api|backend)\//, 'backend'],
+    [/^(server|index|app)\.[cm]?[jt]s$/, 'backend', '{name}'],
     [/^(.*\/)?(shared|common)\//, 'code'],
     [/^(.*\/)?(client|web|frontend|app|ui|components|pages|views|react)\//, 'frontend'],
     [null, 'backend'],
@@ -447,7 +455,7 @@ const RULES: Record<Framework, Rule[]> = {
 // Full-stack frameworks with a server in another language: what's left of their projects is no one else's to read.
 const SERVER_LANGUAGE: Framework[] = ['rails', 'laravel', 'phoenix', 'django', 'python']
 const FULL_STACK: Framework[] = [...SERVER_LANGUAGE.slice(0, -1), 'next']
-// Projects that can place a file in a server language: others leave it to the projects around them.
+// The frameworks that place files in a server's language: others leave them to these, or to the projects around.
 const SERVER_FILES: Framework[] = [...SERVER_LANGUAGE, 'server', 'android', 'flutter']
 
 // Folders whose names say which side their code is on, within its project.
@@ -494,19 +502,21 @@ function placeCode(path: string, projects: Map<string, Set<Framework>>): Placed 
   const around = projectsOf(path, projects)
   for (const { root, frameworks } of around) {
     const has = (framework: Framework) => frameworks.has(framework)
-    // A JavaScript project doesn't speak for another language's files beside it.
-    if (serverCode && !SERVER_FILES.some(has)) continue
     const server = SERVER_LANGUAGE.find(has)
     if (server && /\.([cm]?[jt]sx?|vue|svelte|css|scss|sass|less)$/.test(path))
       return { area: 'frontend', why: { by: 'browser', framework: server } }
+    // A bundler builds a browser app here when it has a UI to build, or a page to build it from.
+    const bundled = has('spa') && (has('ui') || has('site'))
     const inside = path.slice(root.length)
     for (const framework of FRAMEWORKS.filter(has)) {
-      // A Node server with a UI reads its sides by folder; a bundler alone is a frontend's only with a UI.
-      if ((framework === 'ui' || framework === 'spa') && has('node')) continue
-      if (framework === 'spa' && !has('ui') && !has('site')) continue
+      // A framework speaks for its own languages' files: a JavaScript one doesn't for a Python file beside it.
+      if (serverCode && !SERVER_FILES.includes(framework)) continue
+      if (framework === 'spa' && !bundled) continue
       for (const [test, area, where] of RULES[framework]) {
         if (!test) {
-          if (data) continue
+          // A Node server's folders say its sides. What they leave is the backend, but for what only a browser reads,
+          // and the rest of a browser app built beside it: the frameworks after it place those.
+          if (data || (framework === 'node' && (bundled || SURELY_FRONTEND.test(path)))) continue
           return { area, why: { by: 'project', framework, root } }
         }
         const matched = test.exec(inside)?.[0]
@@ -563,7 +573,7 @@ function byPath(path: string, rspec: boolean, docs: boolean): Placed | 'code' | 
   if (ASSETS.test(path)) return as('assets', { by: 'assets' })
   if (DATA_FILES.test(path)) return as('data', { by: 'data' })
   if (SCRIPTS.test(path)) return as('config', { by: 'config' })
-  if (code || MARKUP.test(path)) return 'code'
+  if (code || MARKUP.test(path) || MDX.test(path)) return 'code'
   if (CONFIG.test(path)) return as('config', { by: 'config' })
   if (DATA_FOLDERS.test(path)) return as('data', { by: 'data' })
   if (!path.includes('/') && /\.(json|ya?ml|toml)$/.test(path)) return as('config', { by: 'config' })

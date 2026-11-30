@@ -62,7 +62,8 @@ const sameFiles = (a: RuleFiles, b: RuleFiles) => sameRepo(a.repo, b.repo) && a.
 /**
  * Puts a rule in place of the reader's rule for the same files, where that one stands, as the last decides between
  * rules as narrow; or last, `at` a place, for new files. Without a rule, drops the one there. Gives back what undoes
- * this change alone, whatever changed since.
+ * this change alone, while it stands: what changed since stays, and once another change to the same files replaces
+ * it, that one's undo is the way back.
  */
 function putRule(files: RuleFiles, rule: AreaRule | null, at?: number): () => void {
   const rules = [...settings.areas]
@@ -70,7 +71,10 @@ function putRule(files: RuleFiles, rule: AreaRule | null, at?: number): () => vo
   const old = was < 0 ? null : rules.splice(was, 1)[0]
   if (rule) rules.splice(was < 0 ? Math.min(at ?? rules.length, rules.length) : was, 0, rule)
   settings.areas = rules
-  return () => putRule(files, old, was < 0 ? undefined : was)
+  return () => {
+    const now = settings.areas.find((other) => sameFiles(other, files))
+    if (now?.area === rule?.area) putRule(files, old, was < 0 ? undefined : was)
+  }
 }
 
 /** Counts the files a pattern covers as an area, in the open page's repository. Gives back what undoes it. */

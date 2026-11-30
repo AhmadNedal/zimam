@@ -50,7 +50,10 @@ export async function showFile(path: string) {
  * the top if it folds out of sight, and the diff starts at the top once the file isn't shown at all.
  */
 export function notePlace() {
-  const reading = scroller.value?.scrollTop ? activeFile.value : null
+  // The file on screen: one at a time can pick the next before it's drawn, as when the one shown leaves the list.
+  const shown =
+    fileMode.value === 'one' ? scroller.value?.querySelector<HTMLElement>('[data-path]')?.dataset.path : null
+  const reading = scroller.value?.scrollTop ? (shown ?? activeFile.value) : null
   const was = reading ? sectionOf(reading)?.getBoundingClientRect().top : undefined
   return async () => {
     await nextTick()

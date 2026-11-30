@@ -1,15 +1,22 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
+import { currentFile, notePlace, scroller } from '@/components/pull/navigation'
 import type { Changes, Listing } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
-import { countAs, leftOut, ranked } from '@/stores/areas'
+import { countAs, dropRule, leftOut, ranked } from '@/stores/areas'
 import { client, items, repos } from '@/stores/data'
 import { areasState, listedFiles, onlyArea, refreshPull, revealFile, shownFiles, showOnly } from '@/stores/pull'
 import { settings } from '@/stores/settings'
 import { openPull, pullScope } from '@/stores/view'
 import type { Repo } from '@/types'
+
+// jsdom has no media queries.
+vi.hoisted(() => {
+  globalThis.matchMedia = () => ({ matches: true, addEventListener: () => {} }) as unknown as MediaQueryList
+})
 
 // GitHub as the page reads it: the pull request, what it changed, and the folders around its files.
 const github = vi.hoisted(() => ({
@@ -27,6 +34,8 @@ const github = vi.hoisted(() => ({
   hold: null as Promise<void> | null,
   rangeHold: null as Promise<void> | null,
   textReads: 0,
+  // What a commit changed.
+  range: [] as ReturnType<typeof file>[],
 }))
 vi.mock('@/lib/pull', async (original) => ({
   ...(await original<typeof import('@/lib/pull')>()),
@@ -45,10 +54,9 @@ vi.mock('@/lib/changes', async (original) => ({
   readTexts: async (_gh: unknown, _repo: string, at: string[]) =>
     at.map((each) => ({ content: { text: github.manifests.get(each) ?? 'a\n' }, version: 'v' })),
   readVersions: async () => [],
-  // A commit changed one file in the server's folder.
   readRange: async (_gh: unknown, _repo: string, base: string) => {
     await github.rangeHold
-    return { mergeBase: base, files: [file('server/api/books.ts', 3)], capped: false }
+    return { mergeBase: base, files: github.range, capped: false }
   },
   // A read that fails leaves its folders out, as GitHub's answers do.
   readListings: async (_gh: unknown, _repo: string, at: string[]) => {
@@ -119,14 +127,16 @@ function pullAt(head: string): Pull {
   }
 }
 
-const file = (path: string, additions = 1) => ({
-  path,
-  oldPath: null,
-  status: 'added' as const,
-  additions,
-  deletions: 0,
-  blob: path,
-})
+function file(path: string, additions = 1) {
+  return {
+    path,
+    oldPath: null,
+    status: 'added' as const,
+    additions,
+    deletions: 0,
+    blob: path,
+  }
+}
 
 // A Nuxt app: its server's files are the backend, its pages the frontend.
 const FILES = [
@@ -158,6 +168,7 @@ beforeEach(() => {
   items.value = new Map()
   settings.areas = []
   settings.generated = []
+  settings.files = 'all'
   openPull.value = null
   pullScope.value = null
   client.value = {} as GitHub
@@ -166,6 +177,8 @@ beforeEach(() => {
   github.unreadable = new Set()
   github.textReads = 0
   github.rangeHold = null
+  // A commit changed one file in the server's folder.
+  github.range = [file('server/api/books.ts', 3)]
   github.hold = null
   github.changes = new Map([['h1', { mergeBase: 'base', files: FILES, capped: false }]])
   github.listings = new Map([
@@ -260,6 +273,40 @@ describe('the areas of a pull request’s files', () => {
   })
 })
 
+describe('the areas of a commit’s files', () => {
+  it('read the folders around them too, which the whole diff can lack', async () => {
+    // A file of an Expo app that a later commit took back: the whole diff changes only the README.
+    github.changes.set('h1', { mergeBase: 'base', files: [file('README.md')], capped: false })
+    github.range = [file('apps/handheld/src/session.ts')]
+    github.listings.set('c1:apps/handheld/', { files: ['package.json'], folders: ['src'] })
+    github.manifests.set('c1:apps/handheld/package.json', JSON.stringify({ dependencies: { expo: '54' } }))
+    await opened()
+    expect(github.listed).toEqual([])
+    pullScope.value = { before: null, last: 'c1' }
+    await flushPromises()
+    expect(areasOf()).toEqual(['apps/handheld/src/session.ts:mobile'])
+    expect(areasState.value).toBe('ready')
+    expect(github.listed.toSorted()).toEqual(['c1:', 'c1:apps/', 'c1:apps/handheld/', 'c1:apps/handheld/src/'])
+    // Back to all the changes and to the commit again, nothing is read twice.
+    pullScope.value = null
+    await flushPromises()
+    pullScope.value = { before: null, last: 'c1' }
+    await flushPromises()
+    expect(github.listed).toHaveLength(4)
+    expect(areasOf()).toEqual(['apps/handheld/src/session.ts:mobile'])
+  })
+
+  it('go by the head’s folders where the pull request’s files are in them too', async () => {
+    github.range = [file('server/api/books.ts', 3), file('server/api/stats.ts')]
+    await opened()
+    github.listed = []
+    pullScope.value = { before: null, last: 'c1' }
+    await flushPromises()
+    expect(github.listed).toEqual([])
+    expect(areasOf()).toEqual(['server/api/books.ts:backend', 'server/api/stats.ts:backend'])
+  })
+})
+
 describe('the areas, read in part', () => {
   it('keep what the folders that could be read say, and say some couldn’t', async () => {
     github.unreadable = new Set(['h1:server/'])
@@ -338,6 +385,44 @@ describe('narrowing the files to an area', () => {
     expect(onlyArea.value).toBeNull()
   })
 
+  it('starts a file shown alone in its stead at its top, and keeps the reader’s place in one that stays', async () => {
+    vi.stubGlobal('CSS', { escape: (value: string) => value })
+    settings.files = 'one'
+    await opened()
+    // The diff shows the Vue page, read halfway down.
+    const box = document.createElement('div')
+    const section = document.createElement('section')
+    section.dataset.path = 'app/pages/index.vue'
+    box.append(section)
+    let top = 500
+    Object.defineProperty(box, 'scrollTop', {
+      get: () => top,
+      set: (value: number) => {
+        top = value
+      },
+    })
+    box.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
+    section.getBoundingClientRect = () => ({ top: -top, height: 2000 }) as DOMRect
+    scroller.value = box
+    expect(currentFile.value).toBe('app/pages/index.vue')
+    // Narrowed to the frontend, the page stays where it was read.
+    showOnly('frontend')
+    await nextTick()
+    const stays = notePlace()
+    await stays()
+    expect(top).toBe(500)
+    // Narrowed to the backend, the list picks the server's first file before the diff draws it.
+    showOnly('backend')
+    await nextTick()
+    expect(currentFile.value).toBe('server/api/authors.ts')
+    const back = notePlace()
+    section.dataset.path = 'server/api/authors.ts'
+    await back()
+    expect(top).toBe(0)
+    scroller.value = null
+    vi.unstubAllGlobals()
+  })
+
   it('starts afresh with each pull request', async () => {
     await opened()
     showOnly('tests')
@@ -371,6 +456,24 @@ describe('counting files as another area', () => {
     countAs('test/**', 'docs')
     undo()
     expect(settings.areas.map((rule) => [rule.pattern, rule.area])).toEqual([['test/**', 'docs']])
+  })
+
+  it('leaves a later change to the same folder to its own Undo', async () => {
+    await opened()
+    const undoFrontend = countAs('server/api/**', 'frontend')
+    const undoCode = countAs('server/api/**', 'code')
+    undoFrontend()
+    expect(settings.areas.map((rule) => rule.area)).toEqual(['code'])
+    undoCode()
+    expect(settings.areas.map((rule) => rule.area)).toEqual(['frontend'])
+    undoFrontend()
+    expect(settings.areas).toEqual([])
+    // A removal stands until a rule is set for its files again.
+    countAs('server/api/**', 'tests')
+    const undoDrop = dropRule(settings.areas[0])
+    countAs('server/api/**', 'docs')
+    undoDrop()
+    expect(settings.areas.map((rule) => rule.area)).toEqual(['docs'])
   })
 
   it('lets a folder counted decide its files, whatever is counted for the folders around it, before or after', async () => {
