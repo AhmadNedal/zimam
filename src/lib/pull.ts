@@ -8,6 +8,7 @@ import { AUTHOR_FIELDS, DESCRIPTION_FIELDS, POST_FIELDS, toAuthor, toPost, type 
 import { ASSIGNEES, LABELS, pullState, toChecks, toMerge, toReview, toState } from './queries'
 import { joinHead, type IssueRef } from './refs'
 import { STACK, toStack, type Stack } from './stack'
+import type { GitHubTick } from './ticks'
 
 const AUTHOR = `author { ${AUTHOR_FIELDS} }`
 const REVIEWER = `requestedReviewer { kind: __typename ... on User { login avatarUrl(size: 64) } ... on Team { name slug organization { login } avatarUrl(size: 64) } ... on Bot { login avatarUrl(size: 64) } ... on Mannequin { login avatarUrl(size: 64) } }`
@@ -202,7 +203,7 @@ export function mergeStanding(pull: Pull): MergeStanding {
 /** A changed file as GitHub's pull request lists it: whether the reader ticked it viewed there. */
 export interface ChangedFileSummary {
   path: string
-  viewedOnGitHub: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
+  viewedOnGitHub: GitHubTick
 }
 
 const toFileSummary = (raw: Raw): ChangedFileSummary => ({ path: raw.path, viewedOnGitHub: raw.viewerViewedState })

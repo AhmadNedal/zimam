@@ -10,7 +10,8 @@ import { ui } from '@/stores/ui'
 import { openCompare } from '@/stores/view'
 
 const { t } = useI18n()
-// The parts' keys run to the open page's last part, and name its parts: two branches compared have no conversation.
+// The parts' keys run to the open page's last part, and name its parts: two branches compared have no conversation, and
+// only a pull request in a stack has its stack.
 const keysOf = (id: keyof typeof SHORTCUTS): readonly string[] =>
   id === 'parts' ? ['1', String(pageParts.value.length)] : SHORTCUTS[id].keys
 const PARTS_DOES = { compare: 'compareParts', stack: 'stackParts', pull: 'parts' } as const

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { layerUnder, mergeOf, toStack, type Layer, type RawStack } from '@/lib/stack'
+import { baseLayer, mergeOf, toStack, type Layer, type RawStack } from '@/lib/stack'
 
 const REPO = 'acme/web'
 
@@ -24,7 +24,7 @@ function entry(number: number, position: number, extra: Partial<NonNullable<RawE
       headRefName: `layer-${position}`,
       baseRefOid: `base${position}`,
       headRefOid: `head${position}`,
-      lastCommit: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
+      commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
       ...extra,
     },
   }
@@ -57,7 +57,7 @@ describe('reading a stack', () => {
   })
 })
 
-const checks = (state: string) => ({ lastCommit: { nodes: [{ commit: { statusCheckRollup: { state } } }] } })
+const checks = (state: string) => ({ commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] } })
 
 describe('merging a layer', () => {
   const stack = stackOf(entry(11, 1, { state: 'MERGED' }), entry(12, 2), entry(13, 3), entry(14, 4))
@@ -70,9 +70,9 @@ describe('merging a layer', () => {
   })
 
   it('goes into the layer below while that one is still to merge, and into the base once it merged', () => {
-    expect(layerUnder(stack, third)?.ref.number).toBe(12)
-    expect(layerUnder(stack, second)).toBeNull()
-    expect(layerUnder(stack, first)).toBeNull()
+    expect(baseLayer(stack, third)?.ref.number).toBe(12)
+    expect(baseLayer(stack, second)).toBeNull()
+    expect(baseLayer(stack, first)).toBeNull()
   })
 
   it('says what keeps each layer from merging', () => {
@@ -90,13 +90,22 @@ describe('merging a layer', () => {
       '12 failing',
       '13 changes',
     ])
-    expect(merge).toMatchObject({ checks: 'failing', reviews: 'blocked' })
+    // The blockers say it: the checks and reviews say nothing more.
+    expect(merge).toMatchObject({ checks: null, reviews: null })
   })
 
   it('tells checks still running from passing ones, and approval everywhere from none needed', () => {
     const running = stackOf(entry(11, 1, checks('PENDING')), entry(12, 2, checks('FAILURE')), entry(13, 3))
     expect(mergeOf(running, running.layers[2])).toMatchObject({ checks: 'running', reviews: 'optional' })
-    const approved = stackOf(entry(11, 1, { reviewDecision: 'APPROVED', lastCommit: { nodes: [] } }))
+    const approved = stackOf(entry(11, 1, { reviewDecision: 'APPROVED' }))
     expect(mergeOf(approved, approved.layers[0])).toMatchObject({ checks: 'passing', reviews: 'approved' })
+  })
+
+  it("says nothing of checks no layer has, nor of reviews a draft can't tell", () => {
+    const quiet = stackOf(
+      entry(11, 1, { commits: { nodes: [] } }),
+      entry(12, 2, { isDraft: true, commits: { nodes: [] } }),
+    )
+    expect(mergeOf(quiet, quiet.layers[1])).toMatchObject({ checks: null, reviews: null })
   })
 })

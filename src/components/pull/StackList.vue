@@ -8,7 +8,7 @@ import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import LineCounts from '@/components/LineCounts.vue'
-import { CHECK_LOOKS, PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
+import { CHECK_LOOKS, PULL_LOOKS, REVIEW_LOOKS, toldReview } from '@/components/looks'
 import { MERGE_LOOKS } from '@/components/pull/looks'
 import { shownPart } from '@/components/pull/parts'
 import ViewedMark from '@/components/pull/ViewedMark.vue'
@@ -37,22 +37,10 @@ const rows = computed(() =>
 const number = (layer: Layer) => formatHash(layer.ref.number)
 const numbers = (layers: Layer[]) => formatList(layers.map(number))
 
-// A review shows where it says something: approved, changes asked for, or one the branch requires.
-const SAID = ['approved', 'changes', 'required'] as const
-const reviewOf = (layer: Layer) => SAID.find((review) => review === layer.review) ?? null
-
 /** What merging the open layer merges, and what stands in its way, for the box under the layers. */
 const merging = computed(() => {
   const merge = openStack.value && openLayer.value ? mergeOf(openStack.value, openLayer.value) : null
-  return (
-    merge && {
-      ...merge,
-      layer: merge.layers.at(-1)!,
-      below: merge.layers.slice(0, -1),
-      running: merge.layers.filter((layer) => layer.checks === 'pending'),
-      viewed: viewedIn(merge.layers),
-    }
-  )
+  return merge && { ...merge, viewed: viewedIn(merge.layers) }
 })
 
 const BLOCKER_ICONS: Record<Blocker, string> = {
@@ -105,13 +93,13 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
                 <span class="sr-only">{{ t(`filters.checks.${layer.checks}`) }}</span>
               </span>
             </UTooltip>
-            <span v-if="reviewOf(layer)" class="inline-flex items-center gap-1">
+            <span v-if="toldReview(layer.review)" class="inline-flex items-center gap-1">
               <UIcon
-                :name="REVIEW_LOOKS[reviewOf(layer)!].icon"
+                :name="REVIEW_LOOKS[toldReview(layer.review)!].icon"
                 class="size-3.5"
-                :class="REVIEW_LOOKS[reviewOf(layer)!].color"
+                :class="REVIEW_LOOKS[toldReview(layer.review)!].color"
               />
-              {{ t(`filters.review.${reviewOf(layer)}`) }}
+              {{ t(`filters.review.${toldReview(layer.review)}`) }}
             </span>
             <span v-if="layer.merge === 'conflicts'" class="tag text-error">{{ t('pull.stack.conflicts') }}</span>
             <LineCounts :additions="layer.additions" :deletions="layer.deletions" />
@@ -182,7 +170,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
           <UIcon :name="CHECK_LOOKS.pending.icon" class="mt-px size-3.5 shrink-0 text-warning" />
           {{ t('pull.stack.checksRunning', { layers: numbers(merging.running) }) }}
         </li>
-        <li v-if="merging.reviews !== 'blocked'" class="flex gap-1.5 text-toned">
+        <li v-if="merging.reviews" class="flex gap-1.5 text-toned">
           <UIcon :name="REVIEW_LOOKS[merging.reviews].icon" class="mt-px size-3.5 shrink-0" />
           {{
             merging.reviews === 'approved'

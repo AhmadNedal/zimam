@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import type { ChangedFileSummary } from '@/lib/pull'
+import { subjectKey } from '@/lib/refs'
 import type { Layer, Stack } from '@/lib/stack'
 
 // The open pull request, what the reader ticked in each pull request, and GitHub's answers, as the test sets them.
@@ -11,6 +12,8 @@ const fake = vi.hoisted(() => ({
   attributes: new Map<string, string>(),
   versions: new Map<string, string>(),
   versionReads: [] as string[][],
+  // A read of a layer's files held until let go.
+  hold: null as Promise<void> | null,
   opened: [] as { number: number; part: string }[],
 }))
 const store = vi.hoisted(() => ({}) as Record<string, any>)
@@ -18,6 +21,7 @@ const store = vi.hoisted(() => ({}) as Record<string, any>)
 vi.mock('@/lib/pull', () => ({
   readFileSummaries: async (_gh: unknown, id: string) => {
     fake.fileReads.push(id)
+    await fake.hold
     const files = fake.files.get(id)
     if (files instanceof Error) throw files
     return files ?? []
@@ -38,7 +42,8 @@ vi.mock('@/lib/changes', async (original) => ({
 vi.mock('@/stores/data', async () => {
   const { shallowRef } = await import('vue')
   store.client = shallowRef({})
-  return { client: store.client }
+  store.items = shallowRef(new Map())
+  return { client: store.client, items: store.items }
 })
 vi.mock('@/stores/pull', async () => {
   const { reactive, shallowRef } = await import('vue')
@@ -63,7 +68,7 @@ vi.mock('@/stores/view', async () => {
   }
 })
 
-const { progress, readLayers, stepLayer, viewedIn } = await import('@/stores/stack')
+const { openStack, progress, readLayers, stepLayer, viewedIn } = await import('@/stores/stack')
 
 const REPO = 'acme/web'
 
@@ -113,6 +118,8 @@ beforeEach(async () => {
   fake.versions.clear()
   fake.versionReads = []
   fake.opened = []
+  fake.hold = null
+  store.items.value = new Map()
   for (const key of Object.keys(store.seen)) delete store.seen[key]
   store.viewedOfAll.value = { n: 0, of: 0 }
   store.generatedByText.value = null
@@ -131,7 +138,7 @@ describe("a stack's progress", () => {
 
   it("counts what the reader ticked in Zimam by the files' versions, read only for those files", async () => {
     fake.files.set('P1', [file('kept.rb'), file('pushed.rb'), file('untouched.rb')])
-    store.seen['acme/web#11'] = { 'kept.rb': ['^>k1'], 'pushed.rb': ['^>p1'] }
+    store.seen[subjectKey(layer(1).ref)] = { 'kept.rb': ['^>k1'], 'pushed.rb': ['^>p1'] }
     fake.versions.set('head1:kept.rb', 'k1')
     fake.versions.set('base1:kept.rb', 'k0')
     fake.versions.set('head1:pushed.rb', 'p2')
@@ -148,7 +155,7 @@ describe("a stack's progress", () => {
 
   it('counts commit by commit ticks from the version at the base', async () => {
     fake.files.set('P1', [file('a.rb')])
-    store.seen['acme/web#11'] = { 'a.rb': ['a0>a1', 'a1>a2'] }
+    store.seen[subjectKey(layer(1).ref)] = { 'a.rb': ['a0>a1', 'a1>a2'] }
     fake.versions.set('base1:a.rb', 'a0')
     fake.versions.set('head1:a.rb', 'a2')
     await openAt(2, [layer(1), layer(2)])
@@ -158,7 +165,7 @@ describe("a stack's progress", () => {
   it("reads a file whose versions GitHub couldn't give by what's left: GitHub's tick, or ticks on the whole", async () => {
     const lost = ['lost.rb', 'lostViewed.rb', 'whole.rb', 'commits.rb']
     fake.files.set('P1', [file(lost[0]), file(lost[1], 'VIEWED'), file(lost[2]), file(lost[3])])
-    store.seen['acme/web#11'] = Object.fromEntries(
+    store.seen[subjectKey(layer(1).ref)] = Object.fromEntries(
       lost.map((path) => [path, path === 'commits.rb' ? ['c0>c1'] : ['^>v1']]),
     )
     fake.versions.set('head1:whole.rb', 'v1')
@@ -180,6 +187,39 @@ describe("a stack's progress", () => {
     await openAt(3, [layer(1, { state: 'merged' }), layer(2), layer(3), layer(4, { state: 'closed' })])
     expect([progressOf(1), progressOf(2), progressOf(4)]).toEqual([null, null, null])
     expect(fake.fileReads).toEqual(['P2'])
+  })
+
+  it('reads a layer GitHub failed to list again, once the stack is on screen again', async () => {
+    fake.files.set('P1', new Error('network'))
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toBeNull()
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    readLayers()
+    await vi.waitFor(() => expect(progressOf(1)).toEqual({ n: 1, of: 1 }))
+  })
+
+  it("keeps nothing a workspace's token read once another workspace opened", async () => {
+    const read = { resolve: () => {} }
+    fake.hold = new Promise<void>((resolve) => (read.resolve = resolve))
+    fake.files.set('P1', [file('a.rb', 'VIEWED')])
+    store.pull.value = { ref: layer(2).ref, stack: { number: 9, base: 'main', layers: [layer(1), layer(2)] } }
+    readLayers()
+    store.client.value = {}
+    await nextTick()
+    read.resolve()
+    await vi.waitFor(() => expect(fake.fileReads).toEqual(['P1']))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(progressOf(1)).toBe('reading')
+  })
+
+  it('keeps what texts marked generated at a head when its layer opens again and reads them anew', async () => {
+    fake.files.set('P1', [file('a.rb'), file('schema.rb')])
+    store.generatedByText.value = { head: 'head1', paths: new Set(['schema.rb']) }
+    await nextTick()
+    store.generatedByText.value = { head: 'head1', paths: new Set() }
+    await nextTick()
+    await openAt(2, [layer(1), layer(2)])
+    expect(progressOf(1)).toEqual({ n: 0, of: 1 })
   })
 
   it('reads a layer once for its head, and again after a push to it', async () => {
@@ -206,6 +246,16 @@ describe("the stack's whole progress", () => {
     fake.files.set('P2', new Error('network'))
     await openAt(3, layers)
     expect(viewedIn(layers)).toBeNull()
+  })
+})
+
+describe("the stack's layers", () => {
+  it('count a layer the list knows merged since its page was read as merged', () => {
+    store.pull.value = { ref: layer(3).ref, stack: { number: 9, base: 'main', layers: [layer(1), layer(2), layer(3)] } }
+    store.items.value = new Map([['P1', { id: 'P1', state: 'merged' }]])
+    expect(openStack.value?.layers.map((each) => each.state)).toEqual(['merged', 'open', 'open'])
+    store.items.value = new Map()
+    expect(openStack.value?.layers.map((each) => each.state)).toEqual(['open', 'open', 'open'])
   })
 })
 

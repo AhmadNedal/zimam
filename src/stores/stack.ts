@@ -5,16 +5,36 @@ import { blobAt, readTexts, readVersions } from '@/lib/changes'
 import { generatedRules } from '@/lib/generated'
 import type { GitHub } from '@/lib/github'
 import { readFileSummaries, type ChangedFileSummary } from '@/lib/pull'
+import { pullState } from '@/lib/queries'
 import { sameRef, subjectKey } from '@/lib/refs'
-import { layerUnder, unmerged, type Layer } from '@/lib/stack'
-import { BASE, changeKey, readFile, type Reading } from '@/lib/ticks'
+import { baseLayer, unmerged, type Layer } from '@/lib/stack'
+import { BASE, otherTicks, readFile, type Reading } from '@/lib/ticks'
 
-import { client } from './data'
+import { client, items } from './data'
 import { generatedByText, pull, ticksIn, viewedOfAll } from './pull'
 import { settings } from './settings'
 import { pullPart, showPull } from './view'
 
-export const openStack = computed(() => pull.value?.stack ?? null)
+/**
+ * The open pull request's stack. Its page was read when it opened, and the list hears sooner of a layer merged or
+ * closed since, which no longer merges with the others: that layer counts as the list says.
+ */
+export const openStack = computed(() => {
+  const stack = pull.value?.stack
+  if (!stack || !stack.layers.some(ended)) return stack ?? null
+  const layers = stack.layers.map((layer) => {
+    const copy = ended(layer)
+    return copy ? { ...layer, state: pullState(copy.state, false), checks: null, merge: null } : layer
+  })
+  return { ...stack, layers }
+})
+
+/** The list's copy of a layer still to merge on its page, where the list says it merged or closed since. */
+function ended(layer: Layer) {
+  const copy = items.value.get(layer.id)
+  return unmerged(layer) && copy && copy.state !== 'open' ? copy : null
+}
+
 /** The open pull request, as its stack lists it. */
 export const openLayer = computed(() => {
   const open = pull.value
@@ -23,7 +43,7 @@ export const openLayer = computed(() => {
 
 /** The layer the open one goes into, while that one is still to merge. */
 export const layerBelow = computed(() =>
-  openStack.value && openLayer.value ? layerUnder(openStack.value, openLayer.value) : null,
+  openStack.value && openLayer.value ? baseLayer(openStack.value, openLayer.value) : null,
 )
 
 /** Opens another layer of the stack, on the part that's open. */
@@ -46,7 +66,7 @@ export function stepLayer(by: -1 | 1): boolean {
 // until its layer opens, which reads the texts, and the stack remembers it from then on.
 
 /** How many of a layer's files read viewed in all its changes, of how many, leaving generated ones out. */
-export interface Progress {
+interface Progress {
   n: number
   of: number
 }
@@ -65,8 +85,9 @@ const versions = shallowReactive(new Map<string, string | null>())
 const versionsAsked = new Set<string>()
 // The files only their texts mark as generated, by the head of the layer they're in, once it opened.
 const generatedAt = shallowReactive(new Map<string, ReadonlySet<string>>())
+// A layer opened again starts with none of its texts read: at one head, what they mark only grows.
 watch(generatedByText, (found) => {
-  if (found) generatedAt.set(found.head, found.paths)
+  if (found) generatedAt.set(found.head, new Set([...(generatedAt.get(found.head) ?? []), ...found.paths]))
 })
 
 // What one token sees, GitHub's ticks above all, isn't another's.
@@ -98,12 +119,17 @@ async function readFilesOf(gh: GitHub, layers: Layer[]) {
   ).then((found) => found.map(({ content }) => ('text' in content ? content.text : null)))
   await Promise.all(
     layers.map(async (layer, index) => {
+      const key = filesKey(layer)
+      let read: LayerFiles | 'failed'
       try {
-        const files = await readFileSummaries(gh, layer.id)
-        layerFiles.set(filesKey(layer), { files, attributes: (await attributes)[index] })
+        read = { files: await readFileSummaries(gh, layer.id), attributes: (await attributes)[index] }
       } catch {
-        layerFiles.set(filesKey(layer), 'failed')
+        // Read again once the stack is on screen again.
+        read = 'failed'
+        filesAsked.delete(key)
       }
+      // Another workspace's token sees other ticks.
+      if (client.value === gh) layerFiles.set(key, read)
     }),
   )
 }
@@ -127,7 +153,7 @@ watch(versionsWanted, async (wanted) => {
   if (!gh || !repo || !fresh.length) return
   for (const at of fresh) versionsAsked.add(at)
   const found = await readVersions(gh, repo, fresh)
-  for (const at of fresh) versions.set(at, found.get(at) ?? null)
+  if (client.value === gh) for (const at of fresh) versions.set(at, found.get(at) ?? null)
 })
 
 function hasOwnTicks(key: string, path: string) {
@@ -137,7 +163,9 @@ function hasOwnTicks(key: string, path: string) {
 
 /**
  * How a file of another layer reads in all its changes, as the open layer's would: by GitHub's tick alone, where the
- * reader ticked nothing of it in Zimam. Undefined while its versions are on their way.
+ * reader ticked nothing of it in Zimam. Undefined while its versions are on their way. Its first version is read at
+ * the tip of the layer's base, where the page reads it where the two branches met: the same, but for a push below it
+ * that's yet to be restacked. Ticks under a name it had before a rename aren't read: the list of files has no such name.
  */
 function readingIn(layer: Layer, file: ChangedFileSummary): Reading | undefined {
   const key = subjectKey(layer.ref)
@@ -149,7 +177,7 @@ function readingIn(layer: Layer, file: ChangedFileSummary): Reading | undefined 
   if (to === undefined || base === undefined) return undefined
   // Without its last version, GitHub's tick alone says. Without its first, ticks on its commits lead nowhere.
   if (to === null) return byGitHub
-  const others = onGitHub === 'VIEWED' ? [changeKey(BASE, to)] : []
+  const others = otherTicks([], onGitHub, to)
   return readFile(ticksIn(key, file.path), others, { from: BASE, to }, base ?? undefined, onGitHub === 'DISMISSED')
 }
 

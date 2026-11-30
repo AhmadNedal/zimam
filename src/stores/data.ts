@@ -8,7 +8,7 @@ import { readIssue, readMoreComments, type Thread } from '@/lib/issue'
 import { repoCommitUrl, type CompareAddress, type IssueRef } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
 import { idleStatus, syncKey, Syncer, TICK, type SyncStatus, type SyncStore } from '@/lib/sync'
-import { noOne, type Item, type ListItem, type Me, type Repo, type Workspace } from '@/types'
+import { noOne, type Item, type ListItem, type Me, type Repo, type StackPlace, type Workspace } from '@/types'
 
 import { now } from './clock'
 import { activeWorkspace, removeWorkspace } from './settings'
@@ -54,22 +54,35 @@ export function stackOf(item: ListItem): string | null {
   return repo && item.stack ? stackValue(repo.fullName, item.stack.number) : null
 }
 
-/** The open pull requests of each stack the list holds, bottom first, by stackOf(). */
+/** The pull requests of each stack the list holds, bottom first, by stackOf(). */
 const stacks = computed(() => {
   const found = new Map<string, Item[]>()
   for (const item of items.value.values()) {
-    const stack = item.kind === 'pr' && item.state === 'open' ? stackOf(item) : null
+    const stack = item.kind === 'pr' ? stackOf(item) : null
     if (stack) found.set(stack, [...(found.get(stack) ?? []), item])
   }
   for (const layers of found.values()) layers.sort((a, b) => a.stack!.position - b.stack!.position)
   return found
 })
 
+/**
+ * Where a listed pull request sits in its stack, as big as the list knows the stack to be: a merged one isn't read
+ * again, so its own copy misses layers put on top since.
+ */
+export function stackPlace(item: ListItem): StackPlace | null {
+  const stack = stackOf(item)
+  if (!stack || !item.stack) return null
+  const size = Math.max(...(stacks.value.get(stack) ?? []).map((layer) => layer.stack!.size))
+  return { ...item.stack, size: Math.max(size, item.stack.size) }
+}
+
 /** The open pull requests below one in its stack, bottom first: they merge with it, so it waits on them. */
-export function layersUnder(item: ListItem): Item[] {
+export function waitingOn(item: ListItem): Item[] {
   const stack = stackOf(item)
   const position = item.stack?.position ?? 0
-  return stack ? (stacks.value.get(stack) ?? []).filter((layer) => layer.stack!.position < position) : []
+  return (stack ? (stacks.value.get(stack) ?? []) : []).filter(
+    (layer) => layer.state === 'open' && layer.stack!.position < position,
+  )
 }
 
 export const people = computed(() => {

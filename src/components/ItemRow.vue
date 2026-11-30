@@ -15,13 +15,13 @@ import { useArming } from '@/components/armed'
 import CheckRuns from '@/components/CheckRuns.vue'
 import { plainClick, stepOf } from '@/components/keys'
 import LabelTag from '@/components/LabelTag.vue'
-import { BRANCH_LOOK, CHECK_LOOKS, ISSUE_LOOKS, PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
+import { BRANCH_LOOK, CHECK_LOOKS, ISSUE_LOOKS, PULL_LOOKS, REVIEW_LOOKS, toldReview } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
 import StackChip from '@/components/StackChip.vue'
 import { pullState, stateOf } from '@/lib/queries'
 import { formatHash, formatList, formatNumber, fullDate, relativeTime } from '@/locale'
 import { now } from '@/stores/clock'
-import { FRESH_MS, itemBranches, itemRef, layersUnder, stackOf } from '@/stores/data'
+import { FRESH_MS, itemBranches, itemRef, stackOf, stackPlace, waitingOn } from '@/stores/data'
 import { settings } from '@/stores/settings'
 import { showCompare, showIssue, showPull } from '@/stores/view'
 import type { ListItem } from '@/types'
@@ -59,14 +59,7 @@ const stateText = computed(() =>
   conflicts.value ? t('item.conflicting', { state: state.value.text }) : state.value.text,
 )
 
-// A draft says so by its icon, and a review no branch rule asks for says nothing.
-const ROW_REVIEWS = ['approved', 'changes', 'required'] as const
-const review = computed(() => {
-  const value = props.item.review
-  return open.value && value && (ROW_REVIEWS as readonly string[]).includes(value)
-    ? (value as (typeof ROW_REVIEWS)[number])
-    : null
-})
+const review = computed(() => (open.value ? toldReview(props.item.review) : null))
 const diff = computed(() => (open.value && settings.show.size ? props.item.diff : null))
 const checksLabel = computed(() => t('checks.show', { state: t(`filters.checks.${props.item.checks}`) }))
 const CHECKS_BUTTON =
@@ -75,7 +68,7 @@ const updated = computed(() => relativeTime(Date.parse(props.item.updatedAt), no
 
 // A pull request in a stack says where. An open one waits on the open ones below it, which merge with it.
 const stack = computed(() => stackOf(props.item))
-const waitsOn = computed(() => (open.value ? layersUnder(props.item).map((layer) => formatHash(layer.number)) : []))
+const waitsOn = computed(() => (open.value ? waitingOn(props.item).map((layer) => formatHash(layer.number)) : []))
 
 const FACES = 3
 const faces = computed(() => props.item.assignees.slice(0, FACES))
@@ -173,7 +166,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
           ><span class="sr-only" dir="auto">{{ stateText }}: </span><template v-if="compact">{{ item.title }}</template
           ><bdi v-else>{{ item.title }}</bdi></a
         >
-        <StackChip v-if="stack && compact" :place="item.stack!" :stack="stack" :tip="tip" />
+        <StackChip v-if="stack && compact" :place="stackPlace(item)!" :stack="stack" :tip="tip" />
         <template v-if="settings.show.labels">
           <LabelTag v-for="label in labels" :key="label.name" :label="label" class="shrink-0" />
           <component :is="tip" v-if="moreLabels.length" :text="formatList(moreLabels)">
@@ -189,7 +182,7 @@ defineExpose({ focus: () => link.value?.focus({ preventScroll: true }) })
         <span class="font-mono text-xs text-toned" dir="ltr"
           >{{ repoName }}<span v-if="item.number !== null" class="text-muted">#{{ item.number }}</span></span
         >
-        <StackChip v-if="stack" :place="item.stack!" :stack="stack" :tip="tip" />
+        <StackChip v-if="stack" :place="stackPlace(item)!" :stack="stack" :tip="tip" />
         <span v-if="waitsOn.length">{{ t('item.stack.waitsOn', { numbers: formatList(waitsOn) }) }}</span>
         <span v-if="archived">{{ t('item.archived') }}</span>
         <!-- Out of the Tab order, like the faces: the row's stops are its title, its stack and its checks. -->

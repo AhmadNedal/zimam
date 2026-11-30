@@ -5,6 +5,7 @@ import { triggerRef } from 'vue'
 import type { Changes, Heads } from '@/lib/changes'
 import type { GitHub } from '@/lib/github'
 import type { Pull } from '@/lib/pull'
+import type { Layer } from '@/lib/stack'
 import { client, items, repos, status } from '@/stores/data'
 import { filesState, generatedByText, pageParts, pull, refreshPull, runs, shownFiles, viewedOfAll } from '@/stores/pull'
 import { settings } from '@/stores/settings'
@@ -755,6 +756,9 @@ describe('reading the open pull request again', () => {
   })
 })
 
+// A stack's layers, as many as `size`, as far as the page's keeping up with the list reads them.
+const layers = (size: number) => Array.from({ length: size }, (_, at) => ({ position: at + 1 }) as Layer)
+
 describe('a pull request in a stack', () => {
   const stack = { number: 9, base: 'main', layers: [] }
 
@@ -782,6 +786,21 @@ describe('a pull request in a stack', () => {
     slow.open()
     await flushPromises()
     expect(pageParts.value).toContain('stack')
+  })
+
+  it('reads it again when the list hears of a layer put on its stack', async () => {
+    listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 1, size: 2 } })
+    await opened(
+      pullAt('h1', { stack: { ...stack, layers: layers(2) } }),
+      pullAt('h1', { stack: { ...stack, layers: layers(3) } }),
+    )
+    expect(github.pullReads).toBe(1)
+    // A sync: the stack grew, though the pull request didn't change.
+    status.value.syncedAt = Date.now() + 60_000
+    listed('2026-11-25T10:00:00Z', { stack: { number: 9, position: 1, size: 3 } })
+    await flushPromises()
+    expect(github.pullReads).toBe(2)
+    expect(pull.value?.stack?.layers).toHaveLength(3)
   })
 
   it('counts all its changes as its stack does, without generated files, and tells those only their texts mark', async () => {

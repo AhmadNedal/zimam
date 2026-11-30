@@ -139,6 +139,7 @@ watchPostEffect(() => {
           <UIcon :name="each.icon" class="size-5" />
           <PartMark :part="each" class="-end-2 -top-1 bg-muted" />
         </span>
+        <!-- The bar has room for one count beside a name: the files'. The stack's is in its sheet. -->
         <span>
           {{ t(`pull.tabs.${each.part}`) }}
           <span v-if="each.part === 'files' && each.viewed" class="font-mono tabular-nums"

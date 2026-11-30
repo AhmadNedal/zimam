@@ -310,7 +310,7 @@ function facetValues(item: ListItem, facts: Facts, pass: Pass): Values {
     checks: values.checks,
     merge: values.merge,
     updated: rangesOf(pass.ctx.now - facts.updated),
-    stack: item.stack ? one(stackValue(repo.repo[0], item.stack.number)) : NOTHING,
+    stack: item.stack && repo !== NO_REPO ? one(stackValue(repo.repo[0], item.stack.number)) : NOTHING,
   }
   return facts.all
 }
@@ -506,7 +506,7 @@ export function applyFilters(all: Iterable<ListItem>, filters: Filters, ctx: Con
       items.push(item)
     }
   }
-  return { items: sortItems(items, filters.sort, pass), counts }
+  return { items: sortItems(items, filters.sort), counts }
 }
 
 /** Tells whether one item matches the filters, the way the list decides it. */
@@ -548,11 +548,10 @@ function readiness(item: ListItem): number {
   return item.review === 'approved' ? 0 : 1
 }
 
-// Items sort by what they hold, read once for each: their times as numbers, and their values.
+// Items sort by their times as numbers, read once for each.
 interface Sorted {
   item: ListItem
   facts: Facts
-  values: Values
 }
 
 const latest = (a: Sorted, b: Sorted) => b.facts.updated - a.facts.updated
@@ -568,12 +567,8 @@ const ORDERS: Record<Sort, (sorted: Sorted[]) => Sorted[]> = {
   stack: byStack,
 }
 
-function sortItems(items: ListItem[], sort: Sort, pass: Pass): ListItem[] {
-  const sorted = items.map((item) => {
-    const facts = factsOf(item)
-    return { item, facts, values: facetValues(item, facts, pass) }
-  })
-  return ORDERS[sort](sorted).map((each) => each.item)
+function sortItems(items: ListItem[], sort: Sort): ListItem[] {
+  return ORDERS[sort](items.map((item) => ({ item, facts: factsOf(item) }))).map((each) => each.item)
 }
 
 /**
@@ -581,7 +576,7 @@ function sortItems(items: ListItem[], sort: Sort, pass: Pass): ListItem[] {
  * latest updated one would be.
  */
 function byStack(sorted: Sorted[]): Sorted[] {
-  const groupOf = (each: Sorted) => each.values.stack[0] ?? each.item.id
+  const groupOf = ({ item }: Sorted) => (item.stack ? `${item.repoId} ${item.stack.number}` : item.id)
   const latestIn = new Map<string, number>()
   for (const each of sorted) {
     const group = groupOf(each)

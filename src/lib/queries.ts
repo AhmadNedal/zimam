@@ -36,7 +36,7 @@ const PR = `fragment PrFields on PullRequest { kind: __typename isDraft reviewDe
 // What changes on an open pull request without changing its update time: its checks, and whether it conflicts with a
 // base branch that moved. Asking for `mergeable` makes GitHub work it out, so closed pull requests don't ask. Every
 // query that can return an open pull request asks for these: the sync counts one as checked when it arrives.
-const STATUS = 'mergeable commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }'
+export const STATUS = 'mergeable commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }'
 
 // GitHub charges a point for every 100 lists a query could open, rounded to the nearest point: the page's own list
 // once, and each list inside an item once per item. So a page costs one point while that comes to 148 at most.
@@ -285,7 +285,7 @@ export interface RawItem {
   stackEntry?: RawStackPlace | null
 }
 
-export interface RawStackPlace {
+interface RawStackPlace {
   position: number
   stack: { number: number; size: number }
 }
@@ -316,12 +316,12 @@ export function toItem(raw: RawItem): Item {
  * What a pull request's status says, and its place in a stack, which can change without its update time changing
  * either: a layer added on top makes the stack bigger.
  */
-export type Status = Pick<Item, 'review' | 'checks' | 'merge' | 'stack'>
+type Status = Pick<Item, 'review' | 'checks' | 'merge' | 'stack'>
 
 export type RawStatus = Pick<RawItem, 'isDraft' | 'reviewDecision' | 'mergeable' | 'commits' | 'stackEntry'>
 
 /** A closed pull request has no checks or conflicts that still matter, so it shows none. */
-export function toStatus(raw: RawStatus, open: boolean): Status {
+export function toStatus(raw: RawStatus, open: boolean): Status & { review: Review } {
   const state = raw.commits?.nodes[0]?.commit.statusCheckRollup?.state
   return {
     review: toReview(raw),
@@ -331,15 +331,21 @@ export function toStatus(raw: RawStatus, open: boolean): Status {
   }
 }
 
-export const sameStatus = (a: Status, b: Status) =>
-  a.review === b.review && a.checks === b.checks && a.merge === b.merge && samePlace(a.stack, b.stack)
-
-export function toStackPlace(raw: RawStackPlace | null | undefined): StackPlace | undefined {
+function toStackPlace(raw: RawStackPlace | null | undefined): StackPlace | undefined {
   return raw ? { number: raw.stack.number, position: raw.position, size: raw.stack.size } : undefined
 }
 
-const samePlace = (a: StackPlace | undefined, b: StackPlace | undefined) =>
-  a?.number === b?.number && a?.position === b?.position && a?.size === b?.size
+const is = (a: unknown, b: unknown) => a === b
+// How each field of a status is compared, so a field added to it can't be left out.
+const SAME: { [K in keyof Status]-?: (a: Status[K], b: Status[K]) => boolean } = {
+  review: is,
+  checks: is,
+  merge: is,
+  stack: (a, b) => a?.number === b?.number && a?.position === b?.position && a?.size === b?.size,
+}
+
+export const sameStatus = (a: Status, b: Status) =>
+  (Object.keys(SAME) as (keyof Status)[]).every((field) => (SAME[field] as typeof is)(a[field], b[field]))
 
 // GitHub gives no decision where the branch doesn't require a review, even after someone approves.
 export function toReview(raw: Pick<RawItem, 'isDraft' | 'reviewDecision'>): Review {

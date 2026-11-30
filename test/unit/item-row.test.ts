@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import ItemRow from '@/components/ItemRow.vue'
+import { stackValue } from '@/lib/filters'
 import { i18n } from '@/locale'
 import { items, repos } from '@/stores/data'
 import { filters, resetFilters } from '@/stores/view'
@@ -27,7 +28,7 @@ vi.mock('@nuxt/ui/components/Popover.vue', stand('span'))
 vi.mock('@nuxt/ui/components/Skeleton.vue', stand('div'))
 vi.mock('@nuxt/ui/components/Tooltip.vue', stand('span'))
 
-function layer(position: number, state: ItemState = 'open'): Item {
+function layer(position: number, state: ItemState = 'open', size = 4): Item {
   return {
     id: `P${position}`,
     kind: 'pr',
@@ -47,7 +48,7 @@ function layer(position: number, state: ItemState = 'open'): Item {
     checks: null,
     merge: null,
     diff: null,
-    stack: { number: 9, position, size: 4 },
+    stack: { number: 9, position, size },
   }
 }
 
@@ -62,23 +63,25 @@ afterEach(resetFilters)
 
 describe("a pull request's row in a stack", () => {
   repos.value = new Map([['R1', { id: 'R1', fullName: 'acme/web', owner: 'acme' } as Repo]])
-  const stack = [layer(1, 'merged'), layer(2), layer(3), layer(4)]
+  // The bottom one merged before the top one was put on, and isn't read again.
+  const stack = [layer(1, 'merged', 3), layer(2), layer(3), layer(4)]
   items.value = new Map(stack.map((item) => [item.id, item]))
 
   it('says where it sits and waits on the open pull requests below it, not on those merged', () => {
     expect(words(stack[3])).toContain('4 of 4')
     expect(words(stack[3])).toContain('waits on #12, #13')
     expect(words(stack[1])).not.toContain('waits on')
-    // A merged one waits on nothing.
+    // A merged one waits on nothing, and sits in the stack as the list knows it now.
     expect(words(stack[0])).not.toContain('waits on')
+    expect(words(stack[0])).toContain('1 of 4')
   })
 
-  it('narrows the list to its stack, bottom first, when its place is clicked', async () => {
+  it('lists its whole stack, bottom first, when its place is clicked: merged layers, and in any repository', async () => {
     filters.q = 'something'
     const place = row(stack[2])
       .findAll('button')
       .find((button) => button.text().includes('3 of 4'))!
     await place.trigger('click')
-    expect(filters).toMatchObject({ stack: ['acme/web#9'], sort: 'stack', q: '' })
+    expect(filters).toMatchObject({ stack: [stackValue('acme/web', 9)], sort: 'stack', state: [], status: [], q: '' })
   })
 })

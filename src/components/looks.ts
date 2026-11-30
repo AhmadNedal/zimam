@@ -1,6 +1,6 @@
 // How states look wherever they show: in the list's rows and on an issue's or a pull request's own page.
 import type { RunState } from '@/lib/checks'
-import type { IssueState, PullState, ReviewStanding } from '@/types'
+import type { IssueState, PullState, Review, ReviewStanding } from '@/types'
 
 /** How a check state looks wherever it shows: a pull request's checks icon, and each check in its list. */
 export const CHECK_LOOKS: Record<RunState, { icon: string; color: string }> = {
@@ -34,6 +34,10 @@ export const BRANCH_LOOK = { icon: 'i-octicon-git-branch-16', color: 'text-toned
 
 /** How two branches compared look before their pull request: quiet, as a draft. */
 export const COMPARE_LOOK = { icon: 'i-octicon-git-compare-16', color: 'text-muted', pill: 'bg-elevated text-toned' }
+
+/** The reviews a pull request's line shows: a verdict, or one its branch requires. A draft's icon says it already. */
+const TOLD = ['approved', 'changes', 'required'] as const
+export const toldReview = (review: Review | null) => TOLD.find((told) => told === review) ?? null
 
 /** How where a pull request stands on review looks. Only a verdict gets color; waiting on someone is neutral. */
 export const REVIEW_LOOKS: Record<ReviewStanding, { icon: string; color: string }> = {

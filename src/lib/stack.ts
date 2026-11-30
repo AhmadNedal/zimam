@@ -3,7 +3,7 @@
 // Layers stay in their stack once merged. Zimam only shows a stack: GitHub merges and restacks it.
 import type { Checks, Merge, PullState, Review } from '@/types'
 
-import { pullState, toChecks, toMerge, toReview, toState, type RawItem } from './queries'
+import { pullState, STATUS, toState, toStatus, type RawItem } from './queries'
 import type { IssueRef } from './refs'
 
 /** A pull request of a stack, as its neighbors' pages show it. */
@@ -39,22 +39,22 @@ export interface Stack {
 // A stack longer than this lists its lowest layers only: GitHub has no such stacks to show yet.
 const LAYERS = 50
 
-const LAYER = `id number title url state isDraft mergeable reviewDecision additions deletions
-  baseRefName headRefName baseRefOid headRefOid
-  lastCommit: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
+const LAYER = `id number title url state isDraft reviewDecision ${STATUS} additions deletions
+  baseRefName headRefName baseRefOid headRefOid`
 
 /** A pull request's stack, with its layers, for its page's query. One point, as without it. */
 export const STACK = `stack { number baseRefName entries(first: ${LAYERS}) { nodes { position pullRequest { ${LAYER} } } } }`
 
-type RawLayer = Pick<RawItem, 'number' | 'title' | 'url' | 'state' | 'isDraft' | 'mergeable' | 'reviewDecision'> & {
-  id: string
+type RawLayer = Pick<
+  RawItem,
+  'id' | 'number' | 'title' | 'url' | 'state' | 'isDraft' | 'reviewDecision' | 'mergeable' | 'commits'
+> & {
   additions: number
   deletions: number
   baseRefName: string
   headRefName: string
   baseRefOid: string
   headRefOid: string
-  lastCommit: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] }
 }
 
 export interface RawStack {
@@ -68,7 +68,7 @@ export function toStack(raw: RawStack | null | undefined, repo: string): Stack |
   const layers = raw.entries.nodes.flatMap((entry): Layer[] => {
     const layer = entry?.pullRequest
     if (!layer) return []
-    const open = layer.state === 'OPEN'
+    const { review, checks, merge } = toStatus(layer, layer.state === 'OPEN')
     return [
       {
         ref: { repo, number: layer.number },
@@ -77,9 +77,9 @@ export function toStack(raw: RawStack | null | undefined, repo: string): Stack |
         title: layer.title,
         url: layer.url,
         state: pullState(toState(layer.state), !!layer.isDraft),
-        review: toReview(layer),
-        checks: open ? toChecks(layer.lastCommit.nodes[0]?.commit.statusCheckRollup?.state) : null,
-        merge: open ? toMerge(layer) : null,
+        review,
+        checks,
+        merge,
         additions: layer.additions,
         deletions: layer.deletions,
         base: layer.baseRefName,
@@ -96,7 +96,7 @@ export function toStack(raw: RawStack | null | undefined, repo: string): Stack |
 export const unmerged = (layer: Layer) => layer.state === 'open' || layer.state === 'draft'
 
 /** The layer a layer goes into, while that one is still to merge: once it merges, GitHub moves the base down. */
-export const layerUnder = (stack: Stack, layer: Layer) =>
+export const baseLayer = (stack: Stack, layer: Layer) =>
   stack.layers.find((each) => each.position === layer.position - 1 && each.head === layer.base && unmerged(each)) ??
   null
 
@@ -107,13 +107,17 @@ export type Blocker = 'draft' | 'conflicts' | 'failing' | 'changes' | 'required'
  * How merging a layer stands: the layers it merges, bottom first and it last, what keeps each from merging, and how
  * their checks and reviews stand besides. None once it's merged or closed.
  */
-export interface Merging {
+interface Merging {
+  /** The layer merged, the layers below it it takes along, bottom first, and those of them all whose checks run. */
+  layer: Layer
+  below: Layer[]
+  running: Layer[]
   layers: Layer[]
   blockers: { layer: Layer; blocker: Blocker }[]
-  /** Passing where every layer passes or has none; running while any runs; failing ones are blockers. */
-  checks: 'passing' | 'running' | 'failing'
-  /** Approved where every layer is; optional where none asks for more; blocked ones are blockers. */
-  reviews: 'approved' | 'optional' | 'blocked'
+  /** Passing, or still running on some. Null where no layer has checks, or where failing ones are blockers. */
+  checks: 'passing' | 'running' | null
+  /** Approved on every layer, or not needed. Null where reviews are blockers, or a draft can't say. */
+  reviews: 'approved' | 'optional' | null
 }
 
 export function mergeOf(stack: Stack, layer: Layer): Merging | null {
@@ -122,11 +126,18 @@ export function mergeOf(stack: Stack, layer: Layer): Merging | null {
   const found = layers.flatMap((each) => blockersOf(each).map((blocker) => ({ layer: each, blocker })))
   const blocked = (blockers: Blocker[]) => found.some(({ blocker }) => blockers.includes(blocker))
   return {
+    layer,
+    below: layers.slice(0, -1),
+    running: layers.filter((each) => each.checks === 'pending'),
     layers,
     blockers: found,
-    checks: layers.some((each) => each.checks === 'pending') ? 'running' : blocked(['failing']) ? 'failing' : 'passing',
-    reviews: blocked(['changes', 'required'])
-      ? 'blocked'
+    checks: layers.some((each) => each.checks === 'pending')
+      ? 'running'
+      : blocked(['failing']) || layers.every((each) => each.checks === null)
+        ? null
+        : 'passing',
+    reviews: blocked(['changes', 'required', 'draft'])
+      ? null
       : layers.every((each) => each.review === 'approved')
         ? 'approved'
         : 'optional',

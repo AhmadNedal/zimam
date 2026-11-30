@@ -38,7 +38,7 @@ import {
   type PullPart,
 } from '@/lib/refs'
 import { inSight } from '@/lib/sight'
-import { BASE, changeKey, onAllChanges, readFile, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
+import { BASE, onAllChanges, otherTicks, readFile, tickFile, type FileTicks, type Reading } from '@/lib/ticks'
 import type { FileMode, Item } from '@/types'
 
 import { branchOpened } from './branches'
@@ -544,7 +544,7 @@ export const comparison = computed(() => (subject.value && !isPull(subject.value
 export const pageParts = computed<readonly PullPart[]>(() => {
   if (openCompare.value) return PULL_PARTS.filter((part) => part !== 'conversation' && part !== 'stack')
   const ref = openPull.value
-  const stacked = pull.value ? !!pull.value.stack : !!(ref && listCopy(ref)?.stack) || pullPart.value === 'stack'
+  const stacked = pull.value ? !!pull.value.stack : !!ref && (!!listCopy(ref)?.stack || pullPart.value === 'stack')
   return stacked ? PULL_PARTS : PULL_PARTS.filter((part) => part !== 'stack')
 })
 export const problem = current((s) => s.problem, null)
@@ -907,10 +907,7 @@ function ticksAt(record: Record<string, string[]> | undefined, path: string | nu
 }
 
 /** A file's own ticks, under its path in a diff. */
-function ownOf(file: PullFile): FileTicks {
-  const seen = seenNow.value
-  return { ticked: ticksAt(seen?.ticked, file.path), unticked: ticksAt(seen?.unticked, file.path) }
-}
+const ownOf = (file: PullFile): FileTicks => ticksIn(session.value?.key ?? '', file.path)
 
 /** The ticks a file reads by besides its own: those under its names before or after a rename, and GitHub's own tick. */
 function othersOf(file: PullFile): string[] {
@@ -919,7 +916,7 @@ function othersOf(file: PullFile): string[] {
   names.delete(file.path)
   const ticks = [...names].flatMap((name) => ticksAt(seenNow.value?.ticked, name))
   const onGitHub = gitHubOf(file)
-  return onGitHub?.state === 'VIEWED' ? [...ticks, changeKey(BASE, onGitHub.at)] : ticks
+  return onGitHub ? otherTicks(ticks, onGitHub.state, onGitHub.at) : ticks
 }
 
 /** How a file's change in a run's diff, or all the changes' (null), reads, or undefined while that can't be told. */
@@ -1059,25 +1056,40 @@ export function showThreadsFile(thread: ReviewThread) {
 
 // --- Keeping up with the list ---------------------------------------------------------------------------------------
 
+/** A field of the list's copy as a value to compare: null for one the copy doesn't know. */
+type Said = string | null
+
 /**
- * What the list's copy of a pull request says that the page reads too, besides when it last changed, and when the two
- * differ on it: a copy that doesn't know whether it conflicts doesn't differ on that.
+ * What the list's copy of a pull request says that the page reads too, besides when it last changed: each as the list
+ * and the page put it. `known`: the list differs only on what it knows, as whether a pull request conflicts.
  */
-const LISTED: Record<'checks' | 'merge', (onList: unknown, onPage: unknown) => boolean> = {
-  checks: (onList, onPage) => onList !== onPage,
-  merge: (onList, onPage) => onList !== null && onList !== onPage,
+const LISTED = {
+  checks: { onList: (item: Item): Said => item.checks, onPage: (shown: Pull): Said => shown.checks, known: false },
+  merge: { onList: (item: Item): Said => item.merge, onPage: (shown: Pull): Said => shown.merge, known: true },
+  // A stack is its number and size. A copy kept from before Zimam read stacks says nothing of them.
+  stack: {
+    onList: ({ stack }: Item): Said => (stack ? `${stack.number} ${stack.size}` : null),
+    onPage: ({ stack }: Pull): Said => (stack ? `${stack.number} ${stack.layers.length}` : null),
+    known: true,
+  },
 }
 type Field = keyof typeof LISTED
 const FIELDS = Object.keys(LISTED) as Field[]
 
+/** Whether the list and the page differ on a field. */
+const differs = (field: Field, onList: Said | undefined, onPage: Said) =>
+  (!LISTED[field].known || onList !== null) && onList !== onPage
+
 /** What the list's copy of a pull request says, as far as it has one. */
-type ListStatus = Partial<Pick<Item, Field>>
+type ListStatus = Partial<Record<Field, Said>>
 const statusOf = (item: Item | undefined): ListStatus =>
-  item ? Object.fromEntries(FIELDS.map((field) => [field, item[field]])) : {}
+  item ? Object.fromEntries(FIELDS.map((field) => [field, LISTED[field].onList(item)])) : {}
 
 /** Where the list's copy of the open pull request and the page differ, by field. */
-const differences = (item: Pick<Item, Field>, shown: Pull) =>
-  Object.fromEntries(FIELDS.map((field) => [field, LISTED[field](item[field], shown[field])])) as Record<Field, boolean>
+const differences = (item: Item, shown: Pull) =>
+  Object.fromEntries(
+    FIELDS.map((field) => [field, differs(field, LISTED[field].onList(item), LISTED[field].onPage(shown))]),
+  ) as Record<Field, boolean>
 
 /**
  * What the next copies' news counts from after the page was read again: what the list's copy had as the read started,
@@ -1089,7 +1101,7 @@ const differences = (item: Pick<Item, Field>, shown: Pull) =>
 function listedAfter(started: ListStatus, before: ListStatus, page: Pull): ListStatus {
   const after = { ...started }
   for (const field of FIELDS) {
-    if (!(field in started) || !LISTED[field](started[field], page[field])) continue
+    if (!(field in started) || !differs(field, started[field], LISTED[field].onPage(page))) continue
     if (field in before) Object.assign(after, { [field]: before[field] })
     else delete after[field]
   }
@@ -1118,10 +1130,11 @@ const behindBy = computed(() => {
   if (!s || !shown || !item) return null
   const differ = differences(item, shown)
   const known = s.listed
+  const onList = statusOf(item)
   const news = (field: Field) =>
-    differ[field] && (field in known ? item[field] !== known[field] : (status.value.syncedAt ?? 0) > s.readAt)
+    differ[field] && (field in known ? onList[field] !== known[field] : (status.value.syncedAt ?? 0) > s.readAt)
   const behind = item.updatedAt > shown.updatedAt || (item.state === 'open' && FIELDS.some(news))
-  return behind ? [shown.id, item.updatedAt, ...FIELDS.map((field) => `${item[field]}`)].join(' ') : null
+  return behind ? [shown.id, item.updatedAt, ...FIELDS.map((field) => onList[field])].join(' ') : null
 })
 
 // Where a copy agrees with the page, as one that caught up with it, is what the next copies' news count from.
@@ -1130,8 +1143,9 @@ watch(copy, (item) => {
   const shown = pull.value
   if (!s || !item || !shown) return
   const differ = differences(item, shown)
+  const onList = statusOf(item)
   const agreed: ListStatus = Object.fromEntries(
-    FIELDS.filter((field) => !differ[field]).map((field) => [field, item[field]]),
+    FIELDS.filter((field) => !differ[field]).map((field) => [field, onList[field]]),
   )
   const known = { ...s.listed, ...agreed }
   if (JSON.stringify(known) !== JSON.stringify(s.listed)) s.listed = known
