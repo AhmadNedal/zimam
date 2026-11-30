@@ -6,7 +6,7 @@ import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { kbds, useKeys } from '@/components/keys'
+import { kbds, layerOpen, useKeys } from '@/components/keys'
 import LabelTag from '@/components/LabelTag.vue'
 import { ISSUE_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
@@ -170,7 +170,7 @@ function readAgainIfExpiring() {
 // Escape closes the panel beside the list, unless a menu, popover, dialog or tooltip is open to take it.
 function onKey(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !props.docked || !openIssue.value) return
-  if (document.querySelector('[data-dismissable-layer]')) return
+  if (layerOpen()) return
   closeIssue()
 }
 document.addEventListener('keydown', onKey)

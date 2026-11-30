@@ -78,6 +78,33 @@ export type LongLines = (typeof LONG_LINES)[number]
 export type DiffView = (typeof DIFF_VIEWS)[number]
 export type FileMode = (typeof FILE_MODES)[number]
 
+// What a pull request's files are about, and the reader's own word on a repository's files.
+/** The areas, in the order they're drawn and listed. */
+export const AREAS = [
+  'frontend',
+  'backend',
+  'mobile',
+  'code',
+  'database',
+  'translations',
+  'tests',
+  'docs',
+  'data',
+  'assets',
+  'deps',
+  'ci',
+  'infra',
+  'config',
+] as const
+export type Area = (typeof AREAS)[number]
+
+/** A rule the reader set for a repository's files, in Settings: of those that cover a file, the narrowest decides. */
+export interface AreaRule {
+  repo: string
+  pattern: string
+  area: Area
+}
+
 export interface Settings {
   /** Which of the changes in settings.ts these settings have had. */
   version: number
@@ -91,6 +118,8 @@ export interface Settings {
   ignoreSpace: boolean
   /** Paths to treat as generated, besides GitHub's own list and each repository's .gitattributes. */
   generated: string[]
+  /** The reader's own areas for files of a repository, over Zimam's reading of them. */
+  areas: AreaRule[]
   locale: Locale
   theme: Theme
   density: Density

@@ -129,40 +129,97 @@ export async function readTexts(gh: GitHub, repo: string, batch: string[]): Prom
   })
 }
 
-/** The files' versions at `commit:path` expressions, without their texts, by expression: those GitHub could give. */
-export async function readVersions(gh: GitHub, repo: string, expressions: string[]): Promise<Map<string, string>> {
-  const found = new Map<string, string>()
+/**
+ * Reads objects at `commit:path` expressions BLOBS_PER_READ to a query, and gives what each answer `holds`, by
+ * expression: those GitHub couldn't give, as a whole query that failed, are left out.
+ */
+async function readMany<T, V>(
+  expressions: string[],
+  read: (batch: string[]) => Promise<(T | 'failed')[]>,
+  holds: (answer: T) => V,
+): Promise<Map<string, V>> {
+  const found = new Map<string, V>()
   for (let start = 0; start < expressions.length; start += BLOBS_PER_READ) {
     const batch = expressions.slice(start, start + BLOBS_PER_READ)
-    const blobs = await readBlobs(gh, repo, batch, '').catch(() => batch.map(() => 'failed' as const))
+    const answers = await read(batch).catch(() => batch.map(() => 'failed' as const))
     batch.forEach((at, index) => {
-      const blob = blobs[index]
-      if (blob !== 'failed') found.set(at, blob?.oid ?? NO_FILE)
+      const answer = answers[index]
+      if (answer !== 'failed') found.set(at, holds(answer))
     })
   }
   return found
 }
 
+/**
+ * The texts at `commit:path` expressions, however many, by expression: null for a file that's binary, too long or not
+ * there. Those GitHub couldn't give are left out.
+ */
+export const readAllTexts = (gh: GitHub, repo: string, expressions: string[]) =>
+  readMany(
+    expressions,
+    async (batch) =>
+      (await readTexts(gh, repo, batch)).map(({ content }) => ('failed' in content ? 'failed' : content)),
+    (content) => ('text' in content ? content.text : null),
+  )
+
+/** The files' versions at `commit:path` expressions, without their texts, by expression: those GitHub could give. */
+export const readVersions = (gh: GitHub, repo: string, expressions: string[]) =>
+  readMany(
+    expressions,
+    (batch) => readBlobs(gh, repo, batch, ''),
+    (blob) => blob?.oid ?? NO_FILE,
+  )
+
 /** The blobs at `commit:path` expressions, in one query, with their ids and `fields`: null where there's no file. */
-async function readBlobs<T>(
+const readBlobs = <T>(gh: GitHub, repo: string, batch: string[], fields: string) =>
+  readObjects<T & { oid: string }>(gh, repo, batch, `... on Blob { oid ${fields} }`)
+
+/** A folder at a commit: the names of its files and of the folders in it. */
+export interface Listing {
+  files: string[]
+  folders: string[]
+}
+
+/**
+ * The folders at `commit:folder/` expressions, by expression: null where there's no such folder. The root is
+ * `commit:`. Those GitHub couldn't give are left out.
+ */
+export const readListings = (gh: GitHub, repo: string, expressions: string[]) =>
+  readMany(
+    expressions,
+    (batch) =>
+      readObjects<{ entries?: { name: string; type: string }[] }>(
+        gh,
+        repo,
+        batch,
+        '... on Tree { entries { name type } }',
+      ),
+    (tree): Listing | null => {
+      // A path that names a file, not a folder, has no entries.
+      if (!tree?.entries) return null
+      const named = (type: string) => tree.entries!.filter((entry) => entry.type === type).map((entry) => entry.name)
+      return { files: named('blob'), folders: named('tree') }
+    },
+  )
+
+/** The objects at `commit:path` expressions, in one query, as `selection` reads them: null where there's none. */
+async function readObjects<T>(
   gh: GitHub,
   repo: string,
   batch: string[],
-  fields: string,
-): Promise<((T & { oid: string }) | null | 'failed')[]> {
+  selection: string,
+): Promise<(T | null | 'failed')[]> {
   const [owner, name] = repo.split('/')
   const variables: Record<string, string> = { owner, name }
   const asked = batch.map((expression, index) => {
     variables[`e${index}`] = expression
-    return `f${index}: object(expression: $e${index}) { ... on Blob { oid ${fields} } }`
+    return `f${index}: object(expression: $e${index}) { ${selection} }`
   })
   const declared = batch.map((_, index) => `$e${index}: String!`).join(', ')
   const query = `query($owner: String!, $name: String!, ${declared}) { repository(owner: $owner, name: $name) { ${asked.join(' ')} } }`
-  const { data, errors } = await gh.request<{ repository: Record<string, (T & { oid: string }) | null> | null }>(
-    query,
-    variables,
-  )
-  // A blob GitHub can't give comes back as an error at its place, beside the others; without the repository, all fail.
+  const { data, errors } = await gh.request<{ repository: Record<string, T | null> | null }>(query, variables)
+  // An object GitHub can't give comes back as an error at its place, beside the others; without the repository, all
+  // fail.
   if (!data.repository) return batch.map(() => 'failed' as const)
   const failed = new Set(errors.map((error) => error.path?.[1]))
   return batch.map((_, index) => (failed.has(`f${index}`) ? 'failed' : (data.repository?.[`f${index}`] ?? null)))

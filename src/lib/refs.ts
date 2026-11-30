@@ -26,9 +26,9 @@ export const sameRef = (a: IssueRef | null, b: IssueRef | null) =>
 
 /**
  * The parts of a pull request beside its diff. An address names one, as GitHub's names its tab; the conversation none.
- * Only a pull request in a stack has the stack.
+ * Only a pull request in a stack has the stack, which comes last so the others keep their keys.
  */
-export const PULL_PARTS = ['files', 'conversation', 'commits', 'checks', 'stack'] as const
+export const PULL_PARTS = ['files', 'conversation', 'commits', 'checks', 'areas', 'stack'] as const
 export type PullPart = (typeof PULL_PARTS)[number]
 
 /** The commits a diff shows: the last, and the commit before the first, which is the last's parent for one alone. */
@@ -144,9 +144,12 @@ export function parseCompareLink(text: string): CompareAddress | null {
   return url.origin === location.origin ? parseComparePath(url.pathname) : null
 }
 
+/** Whether two `owner/name`s are the same repository: GitHub doesn't mind their case. */
+export const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
 /** Whether two addresses compare the same head, whatever its base: a listed branch's page. */
 export const sameHead = (a: CompareAddress | null, b: CompareAddress | null) =>
-  !!a && !!b && a.head === b.head && a.repo.toLowerCase() === b.repo.toLowerCase()
+  !!a && !!b && a.head === b.head && sameRepo(a.repo, b.repo)
 
 /** Whether an address names both branches. */
 export const isComplete = (address: CompareAddress | null): address is CompareRef => !!address?.base && !!address.head

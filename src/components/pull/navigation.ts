@@ -4,7 +4,7 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
 import { sheetOpen } from '@/components/pull/parts'
 import type { ReviewThread } from '@/lib/pull'
-import { fileMode, shownFiles, showThreadsFile } from '@/stores/pull'
+import { fileMode, revealFile, shownFiles, showThreadsFile } from '@/stores/pull'
 import { openSubjectKey } from '@/stores/view'
 
 /** The diff's scroller, while the files view is on screen. */
@@ -37,6 +37,7 @@ export function toDiff() {
 /** Shows a file in the diff. */
 export async function showFile(path: string) {
   toDiff()
+  revealFile(path)
   asked.value = null
   currentFile.value = path
   await nextTick()
@@ -44,21 +45,33 @@ export async function showFile(path: string) {
 }
 
 /**
- * Changes what the diff shows, and shows it with the file being read where it was, as the files above it grow or
- * shrink: the line read stays in place. The file comes to the top if it folds out of sight.
+ * Notes where the file being read is, before what the diff shows changes, and gives back what shows it there again
+ * once the diff is drawn anew: the line read stays in place as the files above it grow or shrink. The file comes to
+ * the top if it folds out of sight, and the diff starts at the top once the file isn't shown at all.
  */
-export async function keepPlace(change: () => void) {
-  const reading = scroller.value?.scrollTop ? activeFile.value : null
+export function notePlace() {
+  // The file on screen: one at a time can pick the next before it's drawn, as when the one shown leaves the list.
+  const shown =
+    fileMode.value === 'one' ? scroller.value?.querySelector<HTMLElement>('[data-path]')?.dataset.path : null
+  const reading = scroller.value?.scrollTop ? (shown ?? activeFile.value) : null
   const was = reading ? sectionOf(reading)?.getBoundingClientRect().top : undefined
+  return async () => {
+    await nextTick()
+    const box = scroller.value
+    if (!box || !reading || was === undefined) return
+    const now = sectionOf(reading)?.getBoundingClientRect()
+    if (!now) box.scrollTop = 0
+    else if (was + now.height <= box.getBoundingClientRect().top) bring?.(reading)
+    else box.scrollTop += now.top - was
+  }
+}
+
+/** Changes what the diff shows, and shows it with the file being read where it was. */
+export async function keepPlace(change: () => void) {
+  const back = notePlace()
   change()
   toDiff()
-  if (!reading || was === undefined) return
-  await nextTick()
-  const box = scroller.value
-  const now = sectionOf(reading)?.getBoundingClientRect()
-  if (!box || !now) return
-  if (was + now.height <= box.getBoundingClientRect().top) bring?.(reading)
-  else box.scrollTop += now.top - was
+  await back()
 }
 
 /** A thread asked for, until the file it's on, once on screen, shows its line. */

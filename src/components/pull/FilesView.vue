@@ -9,12 +9,14 @@ import { useI18n } from 'vue-i18n'
 
 import { kbds, useKeys, useMain } from '@/components/keys'
 import { shown } from '@/components/pressed'
+import AreaChip from '@/components/pull/AreaChip.vue'
 import FileDiff from '@/components/pull/FileDiff.vue'
 import {
   activeFile,
   asked,
   currentFile,
   inView,
+  notePlace,
   onBring,
   reveal,
   scroller as diffScroller,
@@ -32,6 +34,7 @@ import {
   filesCapped,
   filesState,
   freshFile,
+  onlyArea,
   pull,
   subject,
   scope,
@@ -117,6 +120,19 @@ watch(
   () => (mounted.value = FIRST),
 )
 onBeforeUnmount(() => clearTimeout(growing))
+
+// Narrowed to an area, or back to all of them, the diff keeps the file being read where it was, and the files after it
+// mount a batch at a time again. Asked before the diff is drawn anew, while the file is still where the reader left it.
+watch(
+  onlyArea,
+  () => {
+    const back = notePlace()
+    const at = shownFiles.value.findIndex((file) => file.path === activeFile.value)
+    mounted.value = Math.max(FIRST, at + 1 + BATCH)
+    void back()
+  },
+  { flush: 'pre' },
+)
 
 /** Mounts the files up to this one and a batch after, so it can come to the top, for what's asked of it. */
 async function mountTo(path: string) {
@@ -243,6 +259,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
           />
         </UTooltip>
       </div>
+      <AreaChip />
       <UFieldGroup size="sm" role="group" :aria-label="t('pull.fileMode')">
         <UButton
           v-bind="shown(!one)"

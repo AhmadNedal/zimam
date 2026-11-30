@@ -10,7 +10,8 @@ import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { nextTick, ref, useTemplateRef, watchPostEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { kbds, useKeys } from '@/components/keys'
+import { kbds, layerOpen, useKeys } from '@/components/keys'
+import AreaCard from '@/components/pull/AreaCard.vue'
 import { COLUMN, columnOpen, columnWidth } from '@/components/pull/column'
 import ColumnEdge from '@/components/pull/ColumnEdge.vue'
 import FilesView from '@/components/pull/FilesView.vue'
@@ -19,7 +20,7 @@ import PartMark from '@/components/pull/PartMark.vue'
 import { fileFilter, parts, pickPart, sheetOpen, showPart } from '@/components/pull/parts'
 import { foldAll } from '@/components/pull/tree'
 import { formatNumber, sides } from '@/locale'
-import { showAllChanges, stepCommits } from '@/stores/pull'
+import { onlyArea, showAllChanges, stepCommits } from '@/stores/pull'
 import { stepLayer } from '@/stores/stack'
 import { large } from '@/stores/ui'
 import { pullPart } from '@/stores/view'
@@ -35,6 +36,11 @@ useKeys({
   layers: [() => stepLayer(-1), () => stepLayer(1)],
   allChanges: showAllChanges,
   folders: [() => foldFolders(true), () => foldFolders(false)],
+  // A menu, popover or tooltip open takes Escape first.
+  widen: () => {
+    if (!onlyArea.value || layerOpen()) return false
+    onlyArea.value = null
+  },
   search: async () => {
     showPart('files')
     await nextTick()
@@ -166,5 +172,6 @@ watchPostEffect(() => {
         <PartColumn />
       </template>
     </UDrawer>
+    <AreaCard />
   </div>
 </template>

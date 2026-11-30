@@ -1,10 +1,13 @@
 <script setup lang="ts">
 // The open part, in the side column or its sheet: its heading, with its name and count, and its pane. Each pane keeps
 // its own scroll, so going back to one finds it where it was left. For the files, the heading says how many are
-// viewed, with a line along its bottom edge that fills as they are, and has the menu that folds them.
+// viewed, with a line along its bottom edge that fills as they are, and has the menu that folds them. In a sheet, which
+// covers the diff's toolbar, the files' and the areas' heading also says when they show only one area.
 import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import AreaChip from '@/components/pull/AreaChip.vue'
+import AreaLedger from '@/components/pull/AreaLedger.vue'
 import ChecksList from '@/components/pull/ChecksList.vue'
 import CommitList from '@/components/pull/CommitList.vue'
 import FileTree from '@/components/pull/FileTree.vue'
@@ -14,6 +17,7 @@ import PullConversation from '@/components/pull/PullConversation.vue'
 import StackList from '@/components/pull/StackList.vue'
 import type { PullPart } from '@/lib/refs'
 import { formatNumber } from '@/locale'
+import { large } from '@/stores/ui'
 import { pullPart } from '@/stores/view'
 
 const { t } = useI18n()
@@ -26,6 +30,7 @@ const PANES: Record<PullPart, { pane: Component; scrolls: boolean; menu?: Compon
   conversation: { pane: PullConversation, scrolls: true },
   commits: { pane: CommitList, scrolls: true },
   checks: { pane: ChecksList, scrolls: true },
+  areas: { pane: AreaLedger, scrolls: true },
   stack: { pane: StackList, scrolls: true },
 }
 const open = computed(() => parts.value.find((each) => each.part === pullPart.value)!)
@@ -40,6 +45,7 @@ const open = computed(() => parts.value.find((each) => each.part === pullPart.va
     <span v-else-if="open.count !== null" class="font-mono text-[12px] text-muted tabular-nums">{{
       formatNumber(open.count)
     }}</span>
+    <AreaChip v-if="!large && (open.part === 'files' || open.part === 'areas')" />
     <span class="flex-1" />
     <component :is="PANES[open.part].menu" v-if="PANES[open.part].menu" />
     <slot />

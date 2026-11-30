@@ -3,6 +3,7 @@
 import { PULL_LOOKS, REVIEW_LOOKS } from '@/components/looks'
 import type { FileStatus } from '@/lib/changes'
 import type { Entry, MergeStanding, Verdict } from '@/lib/pull'
+import type { Area } from '@/types'
 
 /** How a changed file's status looks, in the tree and over its diff. Only a whole file coming or going gets color. */
 export const FILE_LOOKS: Record<FileStatus, { icon: string; color: string }> = {
@@ -56,3 +57,9 @@ export const EVENT_LOOKS: Record<Happening['kind'], { icon: string; color?: stri
   rebased: { icon: 'i-octicon-git-branch-16' },
   merged: PULL_LOOKS.merged,
 }
+
+// The areas that set a project up rather than make it share one grey.
+const SETUP: ReadonlySet<Area> = new Set(['deps', 'ci', 'infra', 'config'])
+
+/** An area's color, for its swatch's `--swatch`. */
+export const areaColor = (area: Area) => `var(--area-${SETUP.has(area) ? 'setup' : area})`

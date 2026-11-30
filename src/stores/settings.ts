@@ -18,6 +18,9 @@ import {
   ROW_PARTS,
   SOURCE_KINDS,
   THEMES,
+  AREAS,
+  type Area,
+  type AreaRule,
   type Preset,
   type Settings,
   type Source,
@@ -43,6 +46,7 @@ function defaults(): Settings {
     files: 'all',
     ignoreSpace: true,
     generated: [],
+    areas: [],
     locale: arabic ? 'ar' : 'en',
     theme: 'system',
     density: 'comfortable',
@@ -62,6 +66,9 @@ const isSource = (source: Partial<Source> | null): source is Source =>
   SOURCE_KINDS.includes(source?.kind as SourceKind) && typeof source?.name === 'string'
 
 const isIds = (ids: unknown): ids is string[] => Array.isArray(ids) && ids.every((id) => typeof id === 'string')
+
+const isAreaRule = (rule: Partial<AreaRule> | null): rule is AreaRule =>
+  typeof rule?.repo === 'string' && typeof rule.pattern === 'string' && AREAS.includes(rule.area as Area)
 
 const pick = <T>(known: readonly T[], value: T | undefined, fallback: T) =>
   value !== undefined && known.includes(value) ? value : fallback
@@ -86,6 +93,7 @@ function parse(raw: unknown): Settings {
     files: pick(FILE_MODES, data.files, base.files),
     ignoreSpace: typeof data.ignoreSpace === 'boolean' ? data.ignoreSpace : base.ignoreSpace,
     generated: isIds(data.generated) ? data.generated : base.generated,
+    areas: Array.isArray(data.areas) ? data.areas.filter(isAreaRule) : base.areas,
     locale: pick(LOCALES, data.locale, base.locale),
     theme: pick(THEMES, data.theme, base.theme),
     density: pick(DENSITIES, data.density, base.density),
