@@ -10,22 +10,18 @@ export type Cell =
 export type Row =
   | { kind: 'line'; key: string; at: number; cells: Cell[]; threads: ReviewThread[] }
   | { kind: 'gap'; key: string; from: number; to: number; first: boolean; last: boolean }
-
-/** How many hidden lines a gap's arrows show at a time. */
-export const STEP = 20
 </script>
 
 <script setup lang="ts">
 // A file's diff lines, in the grid FileDiff lays out. Apart from the file's header, so ticking a file viewed or
 // folding it redraws the header, not every line.
-import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 
+import DiffGap from '@/components/pull/DiffGap.vue'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
 import type { Token } from '@/lib/highlight'
 import { paint } from '@/lib/paint'
-import { formatNumber } from '@/locale'
 
 const props = defineProps<{
   rows: Row[]
@@ -46,38 +42,12 @@ const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), l
 
 <template>
   <template v-for="row in rows" :key="row.key">
-    <div
+    <DiffGap
       v-if="row.kind === 'gap'"
-      class="col-span-full flex h-8 items-center gap-1 bg-muted text-[12px] text-muted"
-      :class="!wrap && mode === 'unified' && 'sticky start-0 w-[100cqw]'"
-    >
-      <UButton
-        v-if="!row.first && row.to - row.from > STEP"
-        icon="i-octicon-fold-down-16"
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        :aria-label="t('pull.expandDown', { n: formatNumber(STEP) }, STEP)"
-        @click="expand(row, 'up')"
-      />
-      <UButton
-        v-if="!row.last && row.to - row.from > STEP"
-        icon="i-octicon-fold-up-16"
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        :aria-label="t('pull.expandUp', { n: formatNumber(STEP) }, STEP)"
-        @click="expand(row, 'down')"
-      />
-      <button
-        type="button"
-        class="inline-flex items-center gap-1.5 px-2 transition-colors hover:text-highlighted"
-        @click="expand(row, 'all')"
-      >
-        <UIcon name="i-octicon-unfold-16" class="size-4" />
-        {{ t('pull.hiddenLines', { n: formatNumber(row.to - row.from) }, row.to - row.from) }}
-      </button>
-    </div>
+      :gap="row"
+      :sticky="!wrap && mode === 'unified'"
+      @expand="(how) => expand(row, how)"
+    />
 
     <template v-else>
       <template v-for="cell in row.cells" :key="cell.key">

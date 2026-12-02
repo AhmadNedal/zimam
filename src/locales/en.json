@@ -123,6 +123,7 @@
     "find": "Find",
     "nothing": "Nothing matches",
     "clear": "Clear filters",
+    "clearSearch": "Clear search",
     "sort": "Sort",
     "kind": {
       "title": "Type",

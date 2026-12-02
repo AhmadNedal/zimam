@@ -9,7 +9,8 @@ import { useArming } from '@/components/armed'
 import LineCounts from '@/components/LineCounts.vue'
 import { reasonOf } from '@/components/pull/areas'
 import AreaTag from '@/components/pull/AreaTag.vue'
-import DiffRows, { STEP, type Cell, type Row } from '@/components/pull/DiffRows.vue'
+import { STEP } from '@/components/pull/DiffGap.vue'
+import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { asked, reveal, scroller } from '@/components/pull/navigation'
@@ -365,16 +366,17 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
       v-bind="arming"
       class="sticky top-0 z-10 flex min-h-11 items-center gap-2 border-b border-default bg-default/95 px-3 backdrop-blur sm:px-4"
     >
-      <UButton
-        v-if="diffsFold"
-        :icon="folded ? 'i-octicon-chevron-right-16' : 'i-octicon-chevron-down-16'"
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        :aria-label="folded ? t('pull.unfold') : t('pull.fold')"
-        :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
-        @click="folded = !folded"
-      />
+      <component :is="tip" v-if="diffsFold" :text="folded ? t('pull.unfold') : t('pull.fold')">
+        <UButton
+          :icon="folded ? 'i-octicon-chevron-right-16' : 'i-octicon-chevron-down-16'"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :aria-label="folded ? t('pull.unfold') : t('pull.fold')"
+          :ui="{ leadingIcon: 'rtl:-scale-x-100' }"
+          @click="folded = !folded"
+        />
+      </component>
       <component :is="tip" :text="t(`pull.status.${file.status}`)">
         <UIcon :name="FILE_LOOKS[file.status].icon" class="size-4 shrink-0" :class="FILE_LOOKS[file.status].color" />
       </component>
