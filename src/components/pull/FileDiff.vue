@@ -15,6 +15,7 @@ import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
 import { asked, reveal, scroller } from '@/components/pull/navigation'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
+import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
 import { splitRows, visibleBlocks, type FileDiff, type Line } from '@/lib/diff'
 import { languageOf, tokenize, type Token } from '@/lib/highlight'
@@ -46,9 +47,12 @@ const { tip, arming } = useArming(head)
 const diff = computed(() => diffOf(props.file))
 const ready = computed<FileDiff | null>(() => (typeof diff.value === 'object' ? diff.value : null))
 
-// A new or deleted file has one side, so it takes the full width even in a split view.
+// A file with lines on one side only, as one that only gains lines, takes the full width even in a split view: the
+// other side would be mostly empty. Its lines keep both their numbers, which its threads and links go by, but a new or
+// deleted file has only one side, and numbers only that one.
+const oneColumn = computed(() => !ready.value?.additions || !ready.value.deletions)
 const oneSided = computed(() => !props.file.oldAt || !props.file.newAt)
-const mode = computed(() => (settings.diffView === 'split' && !oneSided.value && !phone.value ? 'split' : 'unified'))
+const mode = computed(() => (settings.diffView === 'split' && !oneColumn.value && !phone.value ? 'split' : 'unified'))
 const wrap = computed(() => settings.longLines === 'wrap')
 
 const viewed = computed(() => viewedState(props.file))
@@ -162,6 +166,7 @@ function splitCells(left: Line | null, right: Line | null, at: number, here: Rev
     {
       kind: 'num',
       key: 'a',
+      side: 'old',
       text: left?.old ?? '',
       css: [tone(left), freshBar(left) && 'diff-fresh'],
       change: changeStarts.value.has(at),
@@ -178,6 +183,7 @@ function splitCells(left: Line | null, right: Line | null, at: number, here: Rev
     {
       kind: 'num',
       key: 'c',
+      side: 'new',
       text: right?.new ?? '',
       css: [tone(right), freshBar(right) && 'diff-fresh'],
       change: false,
@@ -295,15 +301,22 @@ function shift(side: 'old' | 'new', event: Event) {
   root.value?.style.setProperty(`--sx-${side}`, `${(event.target as HTMLElement).scrollLeft}px`)
 }
 const bars = { old: useTemplateRef<HTMLElement>('barOld'), new: useTemplateRef<HTMLElement>('barNew') }
+// A split view's sides are no scrollers: each scrolls by hand, through its bar. A sideways move over a side, its numbers
+// or a thread on it, scrolls it, unless what's under the pointer scrolls by itself. Over the rest of the file, such as
+// its hidden lines, it stops while either side is wider than it shows, as code that scrolls by itself does.
 function onWheel(event: WheelEvent) {
-  if (wrap.value || mode.value !== 'split') return
-  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.shiftKey ? event.deltaY : 0
+  if (wrap.value || mode.value !== 'split') return keepSideways(event)
+  const delta = sidewaysDelta(event)
   if (!delta) return
+  const met = sidewaysAt(event, delta)
+  if (met === 'scrolls') return
   const side = (event.target as Element).closest('[data-side]')?.getAttribute('data-side') as 'old' | 'new' | null
-  const bar = side && bars[side].value
-  if (!bar) return
-  bar.scrollLeft += delta
-  event.preventDefault()
+  if (side) {
+    const bar = bars[side].value
+    if (bar && scrollsSideways(bar)) bar.scrollLeft += delta
+    else if (met === 'none') return
+  } else if (met === 'none' && !Object.values(bars).some((each) => each.value && scrollsSideways(each.value))) return
+  if (event.cancelable) event.preventDefault()
 }
 
 const rowOf = (thread: ReviewThread) =>
@@ -476,7 +489,7 @@ const unread = computed(() => ({ '--lines': Math.max(3, props.file.additions + p
       <div
         v-else-if="ready"
         class="@container"
-        :class="!wrap && mode === 'unified' && 'overflow-x-auto overscroll-x-contain'"
+        :class="!wrap && mode === 'unified' && 'overflow-x-auto'"
         dir="ltr"
         @wheel="onWheel"
       >

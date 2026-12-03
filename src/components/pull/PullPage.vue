@@ -6,7 +6,7 @@ import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { kbds, useKeys, useMain } from '@/components/keys'
+import { kbds, opensHere, useKeys, useMain } from '@/components/keys'
 import CompareView from '@/components/pull/CompareView.vue'
 import PullHeader from '@/components/pull/PullHeader.vue'
 import PullLayout from '@/components/pull/PullLayout.vue'
@@ -17,6 +17,7 @@ import { readLayersAgain } from '@/stores/stack'
 import { openSettings } from '@/stores/ui'
 import {
   activeView,
+  leaveLink,
   leavePull,
   moveTo,
   neighbors,
@@ -64,8 +65,9 @@ const url = computed(() => pull.value?.url ?? openOnGitHub.value ?? '#')
           size="sm"
           icon="i-octicon-arrow-left-16"
           :label="backLabel"
+          :to="leaveLink"
           :ui="{ leadingIcon: 'rtl:-scale-x-100', label: 'max-sm:sr-only' }"
-          @click="leavePull"
+          @click="opensHere($event) && leavePull()"
         />
       </UTooltip>
       <span class="mx-1 h-5 w-px bg-(--ui-border-accented)" />

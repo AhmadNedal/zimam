@@ -8,6 +8,7 @@ import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { opensHere } from '@/components/keys'
 import LineCounts from '@/components/LineCounts.vue'
 import { CHECK_LOOKS, PULL_LOOKS, REVIEW_LOOKS, toldReview } from '@/components/looks'
 import { MERGE_LOOKS } from '@/components/pull/looks'
@@ -69,11 +70,11 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
             >{{ formatNumber(layer.position) }}</span
           >
         </span>
-        <button
-          type="button"
+        <a
+          :href="layer.url"
           class="cover min-w-0 flex-1 py-3 text-start"
           :aria-current="layer === openLayer ? 'page' : undefined"
-          @click="showLayer(layer)"
+          @click="opensHere($event) && showLayer(layer)"
         >
           <span class="flex min-w-0 items-baseline gap-1.5">
             <span class="shrink-0 font-mono text-[12px] text-muted">{{ number(layer) }}</span>
@@ -115,7 +116,7 @@ const BLOCKER_ICONS: Record<Blocker, string> = {
               t('pull.viewedOf', { n: formatNumber(viewed.n), of: formatNumber(viewed.of) })
             }}</span>
           </span>
-        </button>
+        </a>
       </li>
       <li class="relative flex items-center gap-3 px-4 py-3 text-muted">
         <span class="relative grid size-5 shrink-0 place-items-center self-stretch" aria-hidden="true">

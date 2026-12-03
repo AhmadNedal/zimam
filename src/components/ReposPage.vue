@@ -41,7 +41,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => resizes.disconnect())
 
-useKeys({ search: () => search.value?.inputRef?.focus() })
+const focusSearch = () => search.value?.inputRef?.focus()
+useKeys({ search: focusSearch, find: focusSearch })
 useMain(scroller)
 
 const shown = computed(() => repoResult.value.pinned.length + repoResult.value.rest.length)

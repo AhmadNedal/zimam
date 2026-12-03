@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import UIcon from '@nuxt/ui/components/Icon.vue'
 
+import { opensHere } from '@/components/keys'
 import { formatNumber } from '@/locale'
 
-defineProps<{ label: string; count: number; active?: boolean; icon?: string }>()
+/** `href`: the page the row opens, which a click opens in place by `pick`. Without one, as in a preview, it's a picture. */
+defineProps<{ label: string; href?: string; count: number; active?: boolean; icon?: string }>()
 const emit = defineEmits<{ pick: [] }>()
 </script>
 
 <template>
   <div class="group relative">
-    <button
-      type="button"
+    <a
+      :href="href"
       class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-start text-sm focus-ring transition-colors pointer-coarse:h-11"
       :class="[
         active
@@ -19,7 +21,7 @@ const emit = defineEmits<{ pick: [] }>()
         $slots.actions && 'pointer-coarse:pe-9',
       ]"
       :aria-current="active ? 'page' : undefined"
-      @click="emit('pick')"
+      @click="opensHere($event) && emit('pick')"
     >
       <UIcon v-if="icon" :name="icon" class="size-4 shrink-0 text-muted" />
       <span class="min-w-0 flex-1 truncate">{{ label }}</span>
@@ -31,7 +33,7 @@ const emit = defineEmits<{ pick: [] }>()
         "
         >{{ formatNumber(count) }}</span
       >
-    </button>
+    </a>
     <div
       v-if="$slots.actions"
       class="absolute end-1 top-1/2 flex -translate-y-1/2 reveal has-data-[state=open]:opacity-100"

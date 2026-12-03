@@ -5,11 +5,13 @@ import {
   changedFileUrl,
   compareKey,
   comparePath,
+  compareQuery,
   compareUrl,
   formatRef,
   newPullUrl,
   parseCompareLink,
   parseComparePath,
+  parseCompareQuery,
   parsePullPath,
   parseRef,
   pullPath,
@@ -103,6 +105,32 @@ describe('files on GitHub', () => {
 })
 
 describe('compare pages', () => {
+  it('name their part and their commits after the path, as a pull request’s path does, the files by default', () => {
+    const one = { before: null, last: 'abc1234' }
+    const run = { before: 'abc1234', last: 'def5678' }
+    expect(compareQuery('commits', one)).toBe('part=commits&commits=abc1234')
+    expect(compareQuery('files', run)).toBe('commits=abc1234..def5678')
+    expect(compareQuery('files', null)).toBe('')
+    // Beside a part that doesn't name them, the commits stay out.
+    expect(compareQuery('checks', run)).toBe('part=checks')
+    for (const [part, shown] of [
+      ['commits', one],
+      ['files', run],
+      ['files', null],
+      ['areas', null],
+    ] as const)
+      expect(parseCompareQuery(`?w=ws1&${compareQuery(part, shown)}`)).toEqual({ part, run: shown })
+  })
+
+  it('read a part they don’t know as the files, and commits not named right as all the changes', () => {
+    expect(parseCompareQuery('?part=wiki&commits=abc1234')).toEqual({
+      part: 'files',
+      run: { before: null, last: 'abc1234' },
+    })
+    expect(parseCompareQuery('?part=commits&commits=main')).toEqual({ part: 'commits', run: null })
+    expect(parseCompareQuery('?part=checks&commits=abc1234')).toEqual({ part: 'checks', run: null })
+  })
+
   it('read GitHub’s addresses: the base, then the head, which can have slashes and be a fork’s', () => {
     expect(parseComparePath('/nuxt/nuxt/compare')).toEqual({ repo: 'nuxt/nuxt', base: null, head: null })
     expect(parseComparePath('/nuxt/nuxt/compare/feat/router')).toEqual({

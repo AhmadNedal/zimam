@@ -6,7 +6,7 @@ import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { plainClick } from '@/components/keys'
+import { opensHere } from '@/components/keys'
 import { PULL_LOOKS } from '@/components/looks'
 import PersonLink from '@/components/PersonLink.vue'
 import ChangeSize from '@/components/pull/ChangeSize.vue'
@@ -28,9 +28,7 @@ const who = computed(() => (state.value === 'merged' ? pull.value?.mergedBy : pu
 
 // The layer below opens here; with a key held, or the middle button, on GitHub.
 function openBelow(event: MouseEvent) {
-  if (!layerBelow.value || !plainClick(event)) return
-  event.preventDefault()
-  showLayer(layerBelow.value)
+  if (layerBelow.value && opensHere(event)) showLayer(layerBelow.value)
 }
 </script>
 

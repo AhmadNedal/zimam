@@ -3,12 +3,14 @@ import { computed, reactive, ref, watch } from 'vue'
 import { applyFilters, countEach, defaultFilters, fromQuery, toQuery, type Filters } from '@/lib/filters'
 import {
   comparePath,
+  compareQuery,
   compareUrl,
   formatRef,
   isComplete,
   namesRun,
   parseCompareLink,
   parseComparePath,
+  parseCompareQuery,
   parsePullPath,
   parseRef,
   pullPath,
@@ -67,9 +69,13 @@ export const openIssue = ref<IssueRef | null>(page.value === 'items' ? issueAt(l
 const startPull = parsePullPath(location.pathname)
 /** The pull request on its own page, and the part of it shown beside the diff. */
 export const openPull = ref<IssueRef | null>(startPull?.ref ?? null)
+// The part and the commits a pull request's or a comparison's address names.
+const viewAt = (path: string, search: string) =>
+  parsePullPath(path) ?? (parseComparePath(path) ? parseCompareQuery(search) : null)
+const startView = viewAt(location.pathname, location.search)
 /**
  * Two branches compared on a page of their own, as a pull request from one into the other would show them before
- * there's one: its parts are the pull request's, but for the conversation.
+ * there's one: its parts are the pull request's, but for the conversation and the stack.
  */
 export const openCompare = ref<CompareAddress | null>(
   page.value === 'compare' ? parseComparePath(location.pathname) : null,
@@ -85,9 +91,12 @@ export const openOnGitHub = computed(() => {
 })
 /** Its key, which changes only when another one opens. */
 export const openSubjectKey = computed(() => (openSubject.value ? subjectKey(openSubject.value) : null))
-export const pullPart = ref<PullPart>(startPull?.part ?? 'conversation')
+export const pullPart = ref<PullPart>(startView?.part ?? 'conversation')
 /** The commits the diff shows, as the address names them. Null for all the changes. */
-export const pullScope = ref<Run | null>(startPull?.run ?? null)
+export const pullScope = ref<Run | null>(startView?.run ?? null)
+// The page the commits shown are on, which keeps them where its address doesn't name them.
+let scopeFor = openSubjectKey.value
+watch(pullScope, () => (scopeFor = openSubjectKey.value), { flush: 'sync' })
 
 function address(ws: string | undefined, search: string, issue: IssueRef | null = null): string {
   const params = new URLSearchParams(ws ? { [WORKSPACE_PARAM]: ws } : {})
@@ -103,8 +112,8 @@ function link(to: Page, ws: string | undefined, search: string, issue: IssueRef 
 
 // Beside a part that doesn't name them, the commits shown last until a reload.
 const pullLink = (pull: PullAddress, ws: string | undefined) => `${pullPath(pull)}${address(ws, '')}`
-// A comparison's address is GitHub's: its part and the commits shown last until a reload.
-const compareLink = (compare: CompareAddress, ws: string | undefined) => `${comparePath(compare)}${address(ws, '')}`
+const compareLink = (compare: CompareAddress, part: PullPart, run: Run | null, ws: string | undefined) =>
+  `${comparePath(compare)}${address(ws, compareQuery(part, run))}`
 
 // Keeps the entry's state, which says whether opening the issue added the entry: see closeIssue().
 watch(
@@ -112,12 +121,15 @@ watch(
   ([search, ws, current, issue, pull, part, scope, compare]) => {
     let next: string
     if (current === 'pull' && pull) next = pullLink({ ref: pull, part, run: scope }, ws)
-    else if (current === 'compare' && compare) next = compareLink(compare, ws)
+    else if (current === 'compare' && compare) next = compareLink(compare, part, scope, ws)
     else next = link(isOwnPage(current) ? 'items' : current, ws, search, issue)
     if (next !== location.pathname + location.search) history.replaceState(history.state, '', next + location.hash)
   },
   { immediate: true },
 )
+
+/** A page's address: the list's with its filters as they are. */
+export const pageLink = (to: Page) => link(to, activeWorkspace.value?.id, query.value)
 
 /** Opens a page as a new entry in the browser's history, so Back returns to the one before. */
 export function go(to: Page) {
@@ -126,7 +138,7 @@ export function go(to: Page) {
   openIssue.value = null
   openPull.value = null
   openCompare.value = null
-  history.pushState(null, '', link(to, activeWorkspace.value?.id, query.value))
+  history.pushState(null, '', pageLink(to))
 }
 
 /**
@@ -158,20 +170,28 @@ export function fillBase(repo: string, base: string) {
   if (named && !named.base && named.repo.toLowerCase() === repo.toLowerCase()) openCompare.value = { ...named, base }
 }
 
-/** Opens the branches a pasted compare link names, GitHub's or Zimam's, instead of searching for its text. */
+/**
+ * Opens the branches a pasted compare link names, GitHub's or Zimam's, instead of searching for its text: at the part
+ * and the commits a link of Zimam's names.
+ */
 export function pasteCompare(event: ClipboardEvent) {
-  const named = parseCompareLink(event.clipboardData?.getData('text') ?? '')
+  const text = event.clipboardData?.getData('text') ?? ''
+  const named = parseCompareLink(text)
   if (!named) return
   event.preventDefault()
-  showCompare(named)
+  showCompare(named, parseCompareQuery(new URL(text.trim()).search))
 }
 
-/** Opens two branches compared on their own page, or the page that asks for them. */
-export function showCompare(compare: CompareAddress) {
+/** Opens two branches compared on their own page, or the page that asks for them: on the files, or as a link names. */
+export function showCompare(
+  compare: CompareAddress,
+  at: { part: PullPart; run: Run | null } = { part: 'files', run: null },
+) {
   openPull.value = null
   openCompare.value = compare
-  pullPart.value = 'files'
-  openOwnPage('compare', compareLink(compare, activeWorkspace.value?.id))
+  pullPart.value = at.part
+  openOwnPage('compare', compareLink(compare, at.part, at.run, activeWorkspace.value?.id))
+  pullScope.value = at.run
 }
 
 /** The issue, pull request or branch closed last, for its row in the list to take the focus back. */
@@ -185,6 +205,9 @@ watch([openIssue, openPull, openCompare], ([issue, pull, compare], [issueBefore,
 /** Whether a listed item is what was closed last. */
 export const wasClosed = (item: ListItem, closed: IssueRef | CompareAddress) =>
   'number' in closed ? sameRef(itemRef(item), closed) : sameHead(itemBranches(item), closed)
+
+/** The address of the page leaving the pull request or the comparison goes to. */
+export const leaveLink = computed(() => pageLink(openedFrom.value))
 
 /** Leaves the pull request or the comparison for the page it was opened from, or the list when its address opened it. */
 export function leavePull() {
@@ -244,16 +267,15 @@ addEventListener('popstate', () => {
   const next = fromQuery(location.search)
   if (page.value === 'items' && toQuery(next) !== query.value) Object.assign(filters, next)
   openIssue.value = page.value === 'items' ? issueAt(location.search) : null
-  const pull = parsePullPath(location.pathname)
-  openPull.value = pull?.ref ?? null
-  if (pull) {
-    pullPart.value = pull.part
-    // Another part's address doesn't name the commits: they stay as they were.
-    if (namesRun(pull.part)) pullScope.value = pull.run
-  }
-  // A comparison's address doesn't name the commits shown: its entry starts on all the changes.
+  openPull.value = parsePullPath(location.pathname)?.ref ?? null
   openCompare.value = page.value === 'compare' ? parseComparePath(location.pathname) : null
-  if (openCompare.value) pullScope.value = null
+  const view = viewAt(location.pathname, location.search)
+  if (view) {
+    pullPart.value = view.part
+    // Another part's address doesn't name the commits: they stay as they were on the same page, and go on another.
+    if (namesRun(view.part)) pullScope.value = view.run
+    else if (openSubjectKey.value !== scopeFor) pullScope.value = null
+  }
   openedFrom.value = fromOf(history.state)
 })
 

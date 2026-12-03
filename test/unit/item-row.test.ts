@@ -87,8 +87,14 @@ describe("a pull request's row in a stack", () => {
   it('lists its whole stack, bottom first, when its place is clicked: merged layers, and in any repository', async () => {
     filters.q = 'something'
     const place = row(stack[2])
-      .findAll('button')
-      .find((button) => button.text().includes('3 of 4'))!
+      .findAll('a')
+      .find((link) => link.text().includes('3 of 4'))!
+    const listed = new URLSearchParams(new URL(place.attributes('href')!, location.href).search)
+    expect(listed.get('stack')).toBe(stackValue('acme/web', 9))
+    expect(listed.get('q')).toBe(null)
+    // With ⌘ or Ctrl, the browser opens it in a new tab, and this list stays as it is.
+    await place.trigger('click', { metaKey: true })
+    expect(filters.q).toBe('something')
     await place.trigger('click')
     expect(filters).toMatchObject({ stack: [stackValue('acme/web', 9)], sort: 'stack', state: [], status: [], q: '' })
   })

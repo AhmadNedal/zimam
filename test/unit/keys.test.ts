@@ -119,6 +119,37 @@ describe('useKeys', () => {
     expect(rows).not.toHaveBeenCalled()
   })
 
+  it('answers a key held with the command key, Ctrl here, but not while typing, which leaves it to the browser', () => {
+    const find = vi.fn()
+    const wrapper = answering({ find })
+    const f = { key: 'f', code: 'KeyF' }
+    expect(press({ ...f, ctrlKey: true }).defaultPrevented).toBe(true)
+    // ⌘ is a Mac's; with Alt or Shift too, or with no key held, it's another key.
+    expect(press({ ...f, metaKey: true }).defaultPrevented).toBe(false)
+    press({ ...f, ctrlKey: true, altKey: true })
+    press({ ...f, ctrlKey: true, shiftKey: true })
+    press(f)
+    // Pressed again in the search it focused, it's the browser's own find.
+    expect(press({ ...f, ctrlKey: true }, wrapper.get('input').element).defaultPrevented).toBe(false)
+    expect(find).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes ⌘ for the command key on a Mac, as its keycaps show it, and leaves Ctrl to the system', () => {
+    const agent = vi
+      .spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+    try {
+      const column = vi.fn()
+      answering({ column })
+      const b = { key: 'b', code: 'KeyB' }
+      expect(press({ ...b, ctrlKey: true }).defaultPrevented).toBe(false)
+      expect(press({ ...b, metaKey: true }).defaultPrevented).toBe(true)
+      expect(column).toHaveBeenCalledTimes(1)
+    } finally {
+      agent.mockRestore()
+    }
+  })
+
   it('asks an open panel first, then the page, then what works everywhere, whatever came first', () => {
     const calls: string[] = []
     const panel = answering({ rows: () => (calls.push('panel declines'), false) }, { level: 'panel' })
@@ -188,9 +219,10 @@ describe('useKeys', () => {
 })
 
 describe('kbds', () => {
-  it('spells a capital as Shift and the letter, and a range by its place', () => {
+  it('spells a capital as Shift and the letter, the command key as meta, and a range by its place', () => {
     expect(kbds('pulls', 1)).toEqual(['Shift', 'K'])
     expect(kbds('views', 2)).toEqual(['3'])
+    expect(kbds('column')).toEqual(['meta', 'b'])
   })
 })
 

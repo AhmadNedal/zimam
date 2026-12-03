@@ -49,8 +49,12 @@ export interface PullAddress {
 /** Whether a part's address names the commits the diff shows. */
 export const namesRun = (part: PullPart) => part === 'files' || part === 'commits'
 const SHA = '[0-9a-f]{7,40}'
+const RUN = `(?:(${SHA})\\.\\.)?(${SHA})`
+const runAt = (before: string | undefined, last: string | undefined): Run | null =>
+  last ? { before: before ?? null, last } : null
+const runText = ({ before, last }: Run) => `${before ? `${before}..` : ''}${last}`
 const PULL_PATH = new RegExp(
-  `^/(${REPO})/pull/(${NUMBER})(?:/(${PULL_PARTS.filter((part) => part !== 'conversation').join('|')})(?:/(?:(${SHA})\\.\\.)?(${SHA}))?)?/?$`,
+  `^/(${REPO})/pull/(${NUMBER})(?:/(${PULL_PARTS.filter((part) => part !== 'conversation').join('|')})(?:/${RUN})?)?/?$`,
 )
 
 // The app's own base, under which its addresses go.
@@ -61,13 +65,16 @@ export function parsePullPath(path: string): PullAddress | null {
   const match = PULL_PATH.exec(path.slice(BASE.length))
   if (!match) return null
   const part = (match[3] as PullPart | undefined) ?? 'conversation'
-  const run = namesRun(part) && match[5] ? { before: match[4] ?? null, last: match[5] } : null
-  return { ref: { repo: match[1], number: Number(match[2]) }, part, run }
+  return {
+    ref: { repo: match[1], number: Number(match[2]) },
+    part,
+    run: namesRun(part) ? runAt(match[4], match[5]) : null,
+  }
 }
 
 /** A pull request page's path. Beside a part that doesn't name them, the commits shown stay out. */
 export function pullPath({ ref, part, run }: PullAddress): string {
-  const named = run && namesRun(part) ? `/${run.before ? `${run.before}..` : ''}${run.last}` : ''
+  const named = run && namesRun(part) ? `/${runText(run)}` : ''
   return `${BASE}/${ref.repo}/pull/${ref.number}${part === 'conversation' ? '' : `/${part}`}${named}`
 }
 
@@ -131,6 +138,29 @@ function compareRoute({ repo, base, head }: CompareAddress): string {
 
 /** A compare page's path on Zimam's host. */
 export const comparePath = (address: CompareAddress) => `${BASE}${compareRoute(address)}`
+
+// GitHub's compare page has no parts, and a branch's name can hold a slash, so a comparison's path can't go on to name
+// its part and its commits as a pull request's does. Its query names them instead: `?part=commits&commits=<sha>`, or
+// `?commits=<sha>..<sha>` beside the files, which it shows by default.
+const PART_PARAM = 'part'
+const RUN_PARAM = 'commits'
+const RUN_ALONE = new RegExp(`^${RUN}$`)
+
+/** The part and the commits a comparison's query names. */
+export function parseCompareQuery(search: string): { part: PullPart; run: Run | null } {
+  const params = new URLSearchParams(search)
+  const part = PULL_PARTS.find((each) => each === params.get(PART_PARAM)) ?? 'files'
+  const run = RUN_ALONE.exec(params.get(RUN_PARAM) ?? '')
+  return { part, run: run && namesRun(part) ? runAt(run[1], run[2]) : null }
+}
+
+/** A comparison's query, after its path. Beside a part that doesn't name them, the commits shown stay out. */
+export function compareQuery(part: PullPart, run: Run | null): string {
+  const params = new URLSearchParams()
+  if (part !== 'files') params.set(PART_PARAM, part)
+  if (run && namesRun(part)) params.set(RUN_PARAM, runText(run))
+  return `${params}`
+}
 
 /** The compare page a link names, GitHub's or Zimam's own, as one pasted would be. */
 export function parseCompareLink(text: string): CompareAddress | null {

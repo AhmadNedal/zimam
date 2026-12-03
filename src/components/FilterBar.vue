@@ -13,6 +13,7 @@ import ChoiceGroup from '@/components/ChoiceGroup.vue'
 import FacetMenu, { type Option } from '@/components/FacetMenu.vue'
 import { useKeys } from '@/components/keys'
 import { pressed } from '@/components/pressed'
+import { keepSideways } from '@/components/sideways'
 import { CHOICES, NONE, singlePick, SORTS, stackName, toggleValue, type Facet } from '@/lib/filters'
 import { formatNumber } from '@/locale'
 import { displayRepo, historyPercent, owners, people, status } from '@/stores/data'
@@ -32,7 +33,8 @@ import {
 const { t } = useI18n()
 const search = useTemplateRef<{ inputRef: HTMLInputElement | null }>('search')
 
-useKeys({ search: () => search.value?.inputRef?.focus() })
+const focusSearch = () => search.value?.inputRef?.focus()
+useKeys({ search: focusSearch, find: focusSearch })
 
 const counts = computed(() => result.value.counts)
 const selected = (facet: Facet) => filters[facet] as string[]
@@ -238,6 +240,7 @@ const historyShown = computed(() => {
 
     <div
       class="flex [scrollbar-width:none] items-center gap-2 overflow-x-auto px-4 py-3 *:shrink-0 sm:flex-wrap sm:overflow-visible sm:px-6 short:flex-nowrap short:overflow-x-auto"
+      @wheel="keepSideways"
     >
       <ChoiceGroup
         v-for="group in toggles"
