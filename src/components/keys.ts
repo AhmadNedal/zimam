@@ -10,9 +10,9 @@ const GROUPS = ['everywhere', 'list', 'issue', 'pull', 'diff'] as const
 type Group = (typeof GROUPS)[number]
 
 /**
- * Where a shortcut works and its keys, as the help writes them: `j`, `J` for Shift and j, `[`, `?`, `Enter`. Each key
- * does its own thing, like `j` and `k`, or with `range` every key from the first to the last does, like `1` to `9`.
- * `native`: the browser or the focused element answers, and the help only lists it.
+ * Where a shortcut works and its keys, as the help writes them: `j`, `J` for Shift and j, `[`, `?`, `Enter`, `meta+b`
+ * for the command key and b. Each key does its own thing, like `j` and `k`, or with `range` every key from the first to
+ * the last does, like `1` to `9`. `native`: the browser or the focused element answers, and the help only lists it.
  */
 interface Shortcut {
   group: Group
@@ -30,10 +30,12 @@ export const SHORTCUTS = {
   rows: { group: 'list', keys: ['j', 'k'] },
   rowsArrows: { group: 'list', keys: ['↓', '↑'], native: true },
   open: { group: 'list', keys: ['Enter'], native: true },
-  openOnGitHub: { group: 'list', keys: ['meta', 'Enter'], native: true },
+  openOnGitHub: { group: 'list', keys: ['meta+Enter'], native: true },
+  find: { group: 'list', keys: ['meta+f'] },
   issues: { group: 'issue', keys: ['j', 'k'] },
   close: { group: 'issue', keys: ['Esc'], native: true },
   parts: { group: 'pull', keys: ['1', String(PULL_PARTS.length)], range: true },
+  column: { group: 'pull', keys: ['meta+b'] },
   back: { group: 'pull', keys: ['u'] },
   pulls: { group: 'pull', keys: ['J', 'K'] },
   commits: { group: 'pull', keys: ['[', ']'] },
@@ -64,8 +66,8 @@ function keysOf(id: Id): string[] {
   return Array.from({ length: last - first + 1 }, (_, index) => String.fromCharCode(first + index))
 }
 
-/** A key as keycaps show it: a capital is Shift and the letter. */
-export const keycaps = (key: string) => (/^[A-Z]$/.test(key) ? ['Shift', key] : [key])
+/** A key as keycaps show it: a capital is Shift and the letter, and `meta+b` the command key and b. */
+export const keycaps = (key: string) => key.split('+').flatMap((cap) => (/^[A-Z]$/.test(cap) ? ['Shift', cap] : [cap]))
 
 /** The keycaps of a shortcut's key, the first by default, for a tooltip. */
 export const kbds = (id: Id, index = 0) => keycaps(keysOf(id)[index])
@@ -181,6 +183,14 @@ function namesOf(event: KeyboardEvent): string[] {
 /** Whether a key comes with Ctrl, ⌘ or Alt: then it's the browser's or the system's. Shift makes a capital. */
 export const modified = (event: KeyboardEvent) => event.ctrlKey || event.metaKey || event.altKey
 
+// The command key, which the browser's and the system's own shortcuts are held with: ⌘ on a Mac, Ctrl elsewhere. A
+// key held with it alone is named `meta+` and the key. Nuxt UI's keycaps tell a Mac the same way, so they show it.
+function commanded(event: KeyboardEvent) {
+  const command = /Macintosh;/.test(navigator.userAgent) ? 'metaKey' : 'ctrlKey'
+  const others = (['ctrlKey', 'metaKey', 'altKey', 'shiftKey'] as const).filter((key) => key !== command)
+  return event[command] && !others.some((key) => event[key])
+}
+
 /** A click with the main button and no key held: Zimam answers it itself, where the browser answers any other. */
 export const plainClick = (event: MouseEvent) =>
   event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
@@ -231,8 +241,9 @@ const HOLDING = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="li
 
 addEventListener('keydown', (event) => {
   learnLayout(event)
-  if (event.defaultPrevented || event.isComposing || modified(event)) return
-  if (nothingFocused() && SCROLLING.has(event.key)) return focusMain()
+  const command = commanded(event)
+  if (event.defaultPrevented || event.isComposing || (modified(event) && !command)) return
+  if (!command && nothingFocused() && SCROLLING.has(event.key)) return focusMain()
   const target = event.target instanceof Element ? event.target : null
   if (target?.closest(TYPING)) return
   const holder = target?.closest(HOLDING)
@@ -245,7 +256,7 @@ addEventListener('keydown', (event) => {
   const asked = LEVELS.flatMap((level) => layers.filter((layer) => layer.level === level).toReversed())
   for (const name of namesOf(event))
     for (const layer of asked) {
-      const handler = layer.keys.get(name)
+      const handler = layer.keys.get(command ? `meta+${name}` : name)
       if (!handler || !answers(layer) || handler(event) === false) continue
       event.preventDefault()
       return

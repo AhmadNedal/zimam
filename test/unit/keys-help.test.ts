@@ -29,12 +29,13 @@ vi.mock('@nuxt/ui/components/Kbd.vue', async () => {
   }
 })
 
-// What the sheet says of showing the parts beside the diff, and its keys: the row before the one for going back.
+// What the sheet says of showing the parts beside the diff, and its keys: the pull request's row with the digits.
 function partsRow() {
   const wrapper = mount(KeysHelp, { global: { plugins: [i18n] } })
-  const rows = wrapper.findAll('li')
-  const back = rows.findIndex((li) => li.text().includes(i18n.global.t('keys.does.back')))
-  const row = rows[back - 1]
+  const section = wrapper
+    .findAll('section')
+    .find((each) => each.get('h3').text() === i18n.global.t('keys.groups.pull'))!
+  const row = section.findAll('li').find((li) => li.find('kbd').text() === '1')!
   const found = { text: row.find('span').text(), keys: row.findAll('kbd').map((kbd) => kbd.text()) }
   wrapper.unmount()
   return found

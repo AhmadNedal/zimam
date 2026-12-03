@@ -32,7 +32,8 @@ import {
 const { t } = useI18n()
 const search = useTemplateRef<{ inputRef: HTMLInputElement | null }>('search')
 
-useKeys({ search: () => search.value?.inputRef?.focus() })
+const focusSearch = () => search.value?.inputRef?.focus()
+useKeys({ search: focusSearch, find: focusSearch })
 
 const counts = computed(() => result.value.counts)
 const selected = (facet: Facet) => filters[facet] as string[]
