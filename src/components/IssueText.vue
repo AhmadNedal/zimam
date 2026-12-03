@@ -2,6 +2,7 @@
 import { onMounted, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { keepSideways } from '@/components/sideways'
 import { addressOf, ADDRESSED, clean, direction } from '@/lib/clean'
 import { unsigned } from '@/lib/issue'
 
@@ -81,5 +82,5 @@ watch([() => props.html, () => props.link, () => t('issue.video')], render)
 </script>
 
 <template>
-  <div ref="root" class="issue-text" />
+  <div ref="root" class="issue-text" @wheel="keepSideways" />
 </template>

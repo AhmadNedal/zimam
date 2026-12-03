@@ -12,6 +12,7 @@ import ChoiceGroup from '@/components/ChoiceGroup.vue'
 import FacetMenu, { type Option } from '@/components/FacetMenu.vue'
 import { useKeys } from '@/components/keys'
 import { pressed } from '@/components/pressed'
+import { keepSideways } from '@/components/sideways'
 import { CHOICES, NONE, singlePick, SORTS, stackName, toggleValue, type Facet } from '@/lib/filters'
 import { formatNumber } from '@/locale'
 import { displayRepo, historyPercent, owners, people, status } from '@/stores/data'
@@ -234,6 +235,7 @@ const historyShown = computed(() => {
 
     <div
       class="flex [scrollbar-width:none] items-center gap-2 overflow-x-auto px-4 py-3 *:shrink-0 sm:flex-wrap sm:overflow-visible sm:px-6 short:flex-nowrap short:overflow-x-auto"
+      @wheel="keepSideways"
     >
       <ChoiceGroup
         v-for="group in toggles"
