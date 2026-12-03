@@ -19,6 +19,7 @@ import {
   page,
   pasteCompare,
   pullPart,
+  pullScope,
   resetFilters,
   result,
   showCompare,
@@ -34,6 +35,11 @@ const back = () =>
   new Promise((resolve) => {
     addEventListener('popstate', resolve, { once: true })
     history.back()
+  })
+const forward = () =>
+  new Promise((resolve) => {
+    addEventListener('popstate', resolve, { once: true })
+    history.forward()
   })
 
 describe('pages', () => {
@@ -204,6 +210,60 @@ describe('two branches compared', () => {
     await back()
     expect(page.value).toBe('compare')
     expect(openCompare.value).toEqual(BRANCHES)
+  })
+
+  it('name the part and the commit shown in their address, so it brings them back', async () => {
+    showCompare(BRANCHES)
+    pullPart.value = 'commits'
+    pullScope.value = { before: null, last: 'abc1234' }
+    await nextTick()
+    expect(location.pathname + location.search).toBe('/acme/web/compare/main...feat/x?part=commits&commits=abc1234')
+    showItems({})
+    pullScope.value = null
+    await back()
+    expect([page.value, pullPart.value, pullScope.value]).toEqual([
+      'compare',
+      'commits',
+      { before: null, last: 'abc1234' },
+    ])
+  })
+
+  it('open on the part and the commit their address names, as on a reload or from a shared link', async () => {
+    history.replaceState(null, '', '/acme/web/compare/main...feat/x?part=commits&commits=abc1234')
+    vi.resetModules()
+    const loaded = await import('@/stores/view')
+    expect([loaded.page.value, loaded.pullPart.value, loaded.pullScope.value]).toEqual([
+      'compare',
+      'commits',
+      { before: null, last: 'abc1234' },
+    ])
+    history.replaceState(null, '', '/')
+  })
+
+  it('leave the commit shown on another page behind, where their address names none', async () => {
+    showPull({ repo: 'acme/web', number: 1 }, 'commits')
+    pullScope.value = { before: null, last: 'abc1234' }
+    await nextTick()
+    showItems({})
+    showCompare(BRANCHES, { part: 'checks', run: null })
+    await nextTick()
+    await back()
+    await back()
+    expect(pullScope.value).toEqual({ before: null, last: 'abc1234' })
+    await forward()
+    await forward()
+    expect([page.value, pullPart.value, pullScope.value]).toEqual(['compare', 'checks', null])
+  })
+
+  it('open from a pasted link of Zimam’s on the part and the commits it names', () => {
+    showItems({})
+    expect(paste(`${location.origin}/acme/web/compare/main...feat/x?w=ws1&commits=abc1234..def5678`)).toBe(true)
+    expect([page.value, openCompare.value, pullPart.value, pullScope.value]).toEqual([
+      'compare',
+      BRANCHES,
+      'files',
+      { before: 'abc1234', last: 'def5678' },
+    ])
   })
 
   it('leave for the page they were opened from, after history comes back to them', async () => {
