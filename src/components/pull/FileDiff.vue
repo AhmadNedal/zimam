@@ -46,9 +46,12 @@ const { tip, arming } = useArming(head)
 const diff = computed(() => diffOf(props.file))
 const ready = computed<FileDiff | null>(() => (typeof diff.value === 'object' ? diff.value : null))
 
-// A new or deleted file has one side, so it takes the full width even in a split view.
+// A file with lines on one side only, as one that only gains lines, takes the full width even in a split view: the
+// other side would be mostly empty. Its lines keep both their numbers, which its threads and links go by, but a new or
+// deleted file has only one side, and numbers only that one.
+const oneColumn = computed(() => !ready.value?.additions || !ready.value.deletions)
 const oneSided = computed(() => !props.file.oldAt || !props.file.newAt)
-const mode = computed(() => (settings.diffView === 'split' && !oneSided.value && !phone.value ? 'split' : 'unified'))
+const mode = computed(() => (settings.diffView === 'split' && !oneColumn.value && !phone.value ? 'split' : 'unified'))
 const wrap = computed(() => settings.longLines === 'wrap')
 
 const viewed = computed(() => viewedState(props.file))
