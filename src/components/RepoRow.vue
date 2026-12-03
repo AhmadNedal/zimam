@@ -35,7 +35,7 @@ import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useArming } from '@/components/armed'
-import { plainClick } from '@/components/keys'
+import { opensHere } from '@/components/keys'
 import { DOT } from '@/components/looks'
 import WeekBars from '@/components/WeekBars.vue'
 import { statusOf, type Filters } from '@/lib/filters'
@@ -80,11 +80,8 @@ const totals = computed(() => counts.value.filter((count) => !count.tallied))
 const tallied = computed(() => counts.value.filter((count) => count.tallied))
 type Shown = (typeof counts.value)[number]
 
-// A click opens the list in place. With a modifier key or the middle button, the browser opens the link itself.
 function follow(event: MouseEvent, filters: Partial<Filters>) {
-  if (!plainClick(event)) return
-  event.preventDefault()
-  showItems(filters)
+  if (opensHere(event)) showItems(filters)
 }
 
 const label = (count: Shown) =>

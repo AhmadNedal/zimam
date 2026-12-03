@@ -6,13 +6,14 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { useI18n } from 'vue-i18n'
 
+import { opensHere } from '@/components/keys'
 import { COMPARE_LOOK } from '@/components/looks'
 import ChangeSize from '@/components/pull/ChangeSize.vue'
 import ComparePickers from '@/components/pull/ComparePickers.vue'
 import FoldingHeader from '@/components/pull/FoldingHeader.vue'
 import StatePill from '@/components/pull/StatePill.vue'
 import StatusChips from '@/components/pull/StatusChips.vue'
-import { newPullUrl } from '@/lib/refs'
+import { newPullUrl, pullUrl } from '@/lib/refs'
 import { formatNumber } from '@/locale'
 import { comparison, openedPullForm } from '@/stores/pull'
 import { showPull } from '@/stores/view'
@@ -27,10 +28,11 @@ const { t } = useI18n()
       <template v-if="comparison">
         <UButton
           v-if="comparison.pull"
+          :to="pullUrl(comparison.pull)"
           color="neutral"
           icon="i-octicon-git-pull-request-16"
           :label="t('compare.reviewPull', { n: comparison.pull.number })"
-          @click="showPull(comparison.pull, 'files')"
+          @click="opensHere($event) && showPull(comparison.pull, 'files')"
         />
         <UButton
           v-else

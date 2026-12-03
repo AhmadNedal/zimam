@@ -137,8 +137,8 @@
 }
 
 /*
- * A row's own button, covering the row under the controls raised above it: a click anywhere else on the row is the
- * button's, and its focus ring is the row's. The row is `relative`.
+ * A row's own button or link, covering the row under the controls raised above it: a click anywhere else on the row
+ * goes to it, and its focus ring is the row's. The row is `relative`.
  */
 @utility cover {
   &::after {

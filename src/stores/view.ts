@@ -119,6 +119,9 @@ watch(
   { immediate: true },
 )
 
+/** A page's address: the list's with its filters as they are. */
+export const pageLink = (to: Page) => link(to, activeWorkspace.value?.id, query.value)
+
 /** Opens a page as a new entry in the browser's history, so Back returns to the one before. */
 export function go(to: Page) {
   if (page.value === to) return
@@ -126,7 +129,7 @@ export function go(to: Page) {
   openIssue.value = null
   openPull.value = null
   openCompare.value = null
-  history.pushState(null, '', link(to, activeWorkspace.value?.id, query.value))
+  history.pushState(null, '', pageLink(to))
 }
 
 /**
@@ -185,6 +188,9 @@ watch([openIssue, openPull, openCompare], ([issue, pull, compare], [issueBefore,
 /** Whether a listed item is what was closed last. */
 export const wasClosed = (item: ListItem, closed: IssueRef | CompareAddress) =>
   'number' in closed ? sameRef(itemRef(item), closed) : sameHead(itemBranches(item), closed)
+
+/** The address of the page leaving the pull request or the comparison goes to. */
+export const leaveLink = computed(() => pageLink(openedFrom.value))
 
 /** Leaves the pull request or the comparison for the page it was opened from, or the list when its address opened it. */
 export function leavePull() {

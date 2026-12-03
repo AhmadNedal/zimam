@@ -8,6 +8,7 @@ import {
   filters,
   go,
   itemsLink,
+  leaveLink,
   leavePull,
   moveTo,
   neighbors,
@@ -215,6 +216,18 @@ describe('two branches compared', () => {
     await back()
     expect(page.value).toBe('compare')
     expect(openedFrom.value).toBe('repos')
+  })
+
+  it('link the way back to where leaving them goes: the page they were opened from, the list with its filters', async () => {
+    for (const opener of [() => go('repos'), () => showItems({ kind: ['pr'], q: 'fix' })]) {
+      opener()
+      showPull({ repo: 'acme/web', number: 7 }, 'files')
+      const href = leaveLink.value
+      const left = popped()
+      leavePull()
+      await left
+      expect(location.pathname + location.search).toBe(href)
+    }
   })
 
   it('open from a pasted compare link, leaving any other text to the search', () => {

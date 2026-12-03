@@ -185,6 +185,16 @@ export const modified = (event: KeyboardEvent) => event.ctrlKey || event.metaKey
 export const plainClick = (event: MouseEvent) =>
   event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
 
+/**
+ * Whether a link of Zimam's opens here, in place: a plain click, which Zimam follows itself, so the browser mustn't. Any
+ * other click is the browser's, as ⌘ or Ctrl for a new tab.
+ */
+export function opensHere(event: MouseEvent) {
+  if (!plainClick(event)) return false
+  event.preventDefault()
+  return true
+}
+
 /** Whether a menu, popover, dialog or tooltip is open, which takes Escape to close itself. */
 export const layerOpen = () => !!document.querySelector('[data-dismissable-layer]')
 

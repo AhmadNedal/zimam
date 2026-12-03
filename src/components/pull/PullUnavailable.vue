@@ -2,8 +2,8 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useI18n } from 'vue-i18n'
 
-import { useKeys } from '@/components/keys'
-import { leavePull, openCompare, openOnGitHub } from '@/stores/view'
+import { opensHere, useKeys } from '@/components/keys'
+import { leaveLink, leavePull, openCompare, openOnGitHub } from '@/stores/view'
 
 /** In place of the pull request's or the comparison's page, when its code couldn't load: a way to GitHub, and back. */
 const { t } = useI18n()
@@ -23,7 +23,13 @@ useKeys({ back: leavePull })
         :label="t('issue.onGitHub')"
         trailing-icon="i-octicon-link-external-16"
       />
-      <UButton color="neutral" variant="outline" :label="t('keys.does.back')" @click="leavePull" />
+      <UButton
+        color="neutral"
+        variant="outline"
+        :label="t('keys.does.back')"
+        :to="leaveLink"
+        @click="opensHere($event) && leavePull()"
+      />
     </div>
   </div>
 </template>

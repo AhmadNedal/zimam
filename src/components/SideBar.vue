@@ -22,6 +22,7 @@ import {
   go,
   openView,
   page,
+  pageLink,
   viewCounts,
   viewLink,
   viewName,
@@ -121,6 +122,7 @@ function viewMenu(view: View): DropdownMenuItem[][] {
         class="mb-6"
         icon="i-octicon-repo-16"
         :label="t('nav.repos')"
+        :href="pageLink('repos')"
         :count="activeRepos"
         :active="page === 'repos'"
         @pick="open('repos')"
@@ -130,6 +132,7 @@ function viewMenu(view: View): DropdownMenuItem[][] {
         <li v-for="view in activeWorkspace?.views" :key="view.id">
           <NavRow
             :label="viewName(view)"
+            :href="viewLink(view)"
             :count="viewCounts.get(view.id) ?? 0"
             :active="page === 'items' && activeView?.id === view.id"
             @pick="pick(view)"
