@@ -1,11 +1,13 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import FilterBar from '@/components/FilterBar.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
 import PostBlock from '@/components/PostBlock.vue'
-import DiffGap, { STEP } from '@/components/pull/DiffGap.vue'
+import DiffRows, { type Row } from '@/components/pull/DiffRows.vue'
 import SyncStatus from '@/components/SyncStatus.vue'
+import { GAP_STEP } from '@/lib/diff'
 import type { Post } from '@/lib/posts'
 import { i18n } from '@/locale'
 import { settings } from '@/stores/settings'
@@ -49,7 +51,6 @@ vi.mock('@nuxt/ui/components/Popover.vue', stand('span'))
 vi.mock('@nuxt/ui/components/Skeleton.vue', stand('span'))
 vi.mock('@nuxt/ui/components/Tooltip.vue', stand('span'))
 
-/** Each button's tooltip text, and the button's accessible name. */
 const tips = (wrapper: ReturnType<typeof mount>) =>
   wrapper
     .findAll('[data-tip]')
@@ -63,11 +64,17 @@ const untipped = (wrapper: ReturnType<typeof mount>) =>
     .filter((button) => !button.text().trim() && !button.element.closest('[data-tip]'))
     .map((button) => button.attributes('aria-label'))
 
-const gap = (first: boolean, last: boolean) =>
-  mount(DiffGap, {
-    props: { gap: { from: 10, to: 10 + STEP * 3, first, last }, sticky: false },
+// A diff's rows with one gap of folded lines: the first block of its file, the last, or one between changes.
+const gap = (first: boolean, last: boolean, options: { attachTo?: HTMLElement } = {}) => {
+  const row: Row = { kind: 'gap', key: 'g10', from: 10, to: 10 + GAP_STEP * 3, first, last }
+  return mount(DiffRows, {
+    props: { rows: [row], mode: 'unified', wrap: false, old: null, new: null },
     global: { plugins: [i18n] },
+    ...options,
   })
+}
+const below = `Show ${GAP_STEP} lines below`
+const above = `Show ${GAP_STEP} lines above`
 
 const bar = () => mount(FilterBar, { global: { plugins: [i18n] } })
 
@@ -76,29 +83,39 @@ describe("a diff's hidden lines", () => {
     const wrapper = gap(false, false)
     expect(wrapper.findAll('[data-tip]')).toHaveLength(0)
     expect(wrapper.findAll('button[aria-label]').map((button) => button.attributes('aria-label'))).toEqual([
-      `Show ${STEP} lines below`,
-      `Show ${STEP} lines above`,
+      below,
+      above,
     ])
 
-    await wrapper.trigger('pointerenter', { pointerType: 'mouse' })
+    await wrapper.find('div').trigger('pointerenter', { pointerType: 'mouse' })
     expect(tips(wrapper)).toEqual([
-      [`Show ${STEP} lines below`, `Show ${STEP} lines below`],
-      [`Show ${STEP} lines above`, `Show ${STEP} lines above`],
+      [below, below],
+      [above, above],
     ])
   })
 
   it('leave a touch alone', async () => {
     const wrapper = gap(false, false)
-    await wrapper.trigger('pointerenter', { pointerType: 'touch' })
+    await wrapper.find('div').trigger('pointerenter', { pointerType: 'touch' })
     expect(wrapper.findAll('[data-tip]')).toHaveLength(0)
   })
 
-  it('tip only the arrows a gap has, and still expand', async () => {
+  it('draw their tooltips once the keyboard reaches them, and keep its focus on the arrow it reached', async () => {
+    const wrapper = gap(false, false, { attachTo: document.body })
+    wrapper.findAll('button')[1].element.focus()
+    await nextTick()
+    await nextTick()
+    expect(tips(wrapper)).toHaveLength(2)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(above)
+    wrapper.unmount()
+  })
+
+  it('tip only the arrows a gap has, and ask the diff to show the lines that arrow names', async () => {
     const wrapper = gap(true, false)
-    await wrapper.trigger('pointerenter', { pointerType: 'mouse' })
-    expect(tips(wrapper)).toEqual([[`Show ${STEP} lines above`, `Show ${STEP} lines above`]])
+    await wrapper.find('div').trigger('pointerenter', { pointerType: 'mouse' })
+    expect(tips(wrapper)).toEqual([[above, above]])
     await wrapper.find('[data-tip] button').trigger('click')
-    expect(wrapper.emitted('expand')).toEqual([['down']])
+    expect(wrapper.emitted('expand')).toEqual([[expect.objectContaining({ from: 10 }), 'above']])
   })
 })
 

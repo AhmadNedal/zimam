@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { Line } from '@/lib/diff'
+import type { Gap, Line, Reveal } from '@/lib/diff'
 import type { ReviewThread } from '@/lib/pull'
 
 // A line row is its cells across the grid: a split view's two numbers and two texts, or a unified view's numbers and
@@ -17,7 +17,7 @@ export type Cell =
   | { kind: 'text'; key: string; line: Line | null; side?: 'old' | 'new'; css: string; threads: ReviewThread[] }
 export type Row =
   | { kind: 'line'; key: string; at: number; cells: Cell[]; threads: ReviewThread[] }
-  | { kind: 'gap'; key: string; from: number; to: number; first: boolean; last: boolean }
+  | ({ kind: 'gap'; key: string } & Gap)
 </script>
 
 <script setup lang="ts">
@@ -39,10 +39,9 @@ const props = defineProps<{
   old: Token[][] | null
   new: Token[][] | null
 }>()
-const emit = defineEmits<{ expand: [row: { from: number; to: number }, how: 'up' | 'down' | 'all'] }>()
+const emit = defineEmits<{ expand: [gap: Gap, reveal: Reveal] }>()
 const { t } = useI18n()
 
-const expand = (row: { from: number; to: number }, how: 'up' | 'down' | 'all') => emit('expand', row, how)
 const sign = (line: Line | null) => (!line ? '' : line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' ')
 const tokensOf = (line: Line) => (line.kind === 'del' ? props.old?.[line.old! - 1] : props.new?.[(line.new ?? 0) - 1])
 const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), line.words) : [])
@@ -54,7 +53,7 @@ const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), l
       v-if="row.kind === 'gap'"
       :gap="row"
       :sticky="!wrap && mode === 'unified'"
-      @expand="(how) => expand(row, how)"
+      @expand="(reveal) => emit('expand', row, reveal)"
     />
 
     <template v-else>

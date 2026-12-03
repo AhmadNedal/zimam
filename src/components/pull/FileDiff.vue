@@ -9,7 +9,6 @@ import { useArming } from '@/components/armed'
 import LineCounts from '@/components/LineCounts.vue'
 import { reasonOf } from '@/components/pull/areas'
 import AreaTag from '@/components/pull/AreaTag.vue'
-import { STEP } from '@/components/pull/DiffGap.vue'
 import DiffRows, { type Cell, type Row } from '@/components/pull/DiffRows.vue'
 import { diffsFold, foldDiff, isDiffFolded } from '@/components/pull/folds'
 import { FILE_LOOKS, tickLook } from '@/components/pull/looks'
@@ -17,7 +16,7 @@ import { asked, reveal, scroller } from '@/components/pull/navigation'
 import ThreadCard from '@/components/pull/ThreadCard.vue'
 import { keepSideways, scrollsSideways, sidewaysAt, sidewaysDelta } from '@/components/sideways'
 import SkeletonLines from '@/components/SkeletonLines.vue'
-import { splitRows, visibleBlocks, type FileDiff, type Line } from '@/lib/diff'
+import { revealed, splitRows, visibleBlocks, type FileDiff, type Gap, type Line, type Reveal } from '@/lib/diff'
 import { languageOf, tokenize, type Token } from '@/lib/highlight'
 import type { ReviewThread } from '@/lib/pull'
 import { changedFileUrl } from '@/lib/refs'
@@ -151,9 +150,8 @@ watch(ready, () => opened.clear())
 const blocks = computed(() =>
   ready.value ? visibleBlocks(ready.value, CONTEXT, { anchors: threadsAt.value.keys(), open: opened }) : [],
 )
-function expand(block: { from: number; to: number }, how: 'up' | 'down' | 'all') {
-  const from = how === 'down' ? Math.max(block.from, block.to - STEP) : block.from
-  const to = how === 'up' ? Math.min(block.to, block.from + STEP) : block.to
+function expand(gap: Gap, which: Reveal) {
+  const { from, to } = revealed(gap, which)
   for (let index = from; index < to; index++) opened.add(index)
 }
 
