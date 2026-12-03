@@ -262,7 +262,7 @@ const url = computed(() => thread.value?.url ?? issueUrl(props.issue))
       </UTooltip>
     </header>
 
-    <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+    <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto">
       <div v-if="problem" class="flex flex-col items-center gap-4 px-6 py-24 text-center">
         <p class="max-w-sm text-balance text-toned">{{ t(`issue.${problem}`) }}</p>
         <div class="flex flex-wrap justify-center gap-2">

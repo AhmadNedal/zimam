@@ -2,6 +2,8 @@
 // The end of the hunk a review comment was written on, as GitHub sends it with the comment.
 import { computed } from 'vue'
 
+import { keepSideways } from '@/components/sideways'
+
 const props = defineProps<{ hunk: string }>()
 
 // The last few lines lead up to the commented line, which comes last.
@@ -15,7 +17,7 @@ const lines = computed(() =>
 </script>
 
 <template>
-  <div class="diff-code overflow-x-auto border-b border-default py-1" dir="ltr">
+  <div class="diff-code overflow-x-auto border-b border-default py-1" dir="ltr" @wheel="keepSideways">
     <div
       v-for="(line, index) in lines"
       :key="index"

@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 
 import ChoiceGroup from '@/components/ChoiceGroup.vue'
 import FacetMenu from '@/components/FacetMenu.vue'
+import { keepSideways } from '@/components/sideways'
 import { REPO_STATUSES, type RepoStatus } from '@/lib/filters'
 import type { GitHub } from '@/lib/github'
 import { CONTRIBUTION_SORTS, defaultContributionFilters, pickContributions, toggleStatus } from '@/lib/repos'
@@ -223,6 +224,7 @@ const lastOpened = (entry: Contribution) =>
         </div>
         <div
           class="-mx-3 flex [scrollbar-width:none] items-center gap-2 overflow-x-auto px-3 *:shrink-0 sm:flex-wrap sm:overflow-visible"
+          @wheel="keepSideways"
         >
           <ChoiceGroup
             :label="t('contrib.kindsTitle')"

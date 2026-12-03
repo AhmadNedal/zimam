@@ -5,7 +5,15 @@ import type { ReviewThread } from '@/lib/pull'
 // A line row is its cells across the grid: a split view's two numbers and two texts, or a unified view's numbers and
 // its text. Each text cell carries the threads on its side, for the margin's markers.
 export type Cell =
-  | { kind: 'num'; key: string; text: string | number; css: (string | false)[]; change: boolean; fresh: boolean }
+  | {
+      kind: 'num'
+      key: string
+      side?: 'old' | 'new'
+      text: string | number
+      css: (string | false)[]
+      change: boolean
+      fresh: boolean
+    }
   | { kind: 'text'; key: string; line: Line | null; side?: 'old' | 'new'; css: string; threads: ReviewThread[] }
 export type Row =
   | { kind: 'line'; key: string; at: number; cells: Cell[]; threads: ReviewThread[] }
@@ -85,6 +93,7 @@ const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), l
           v-if="cell.kind === 'num'"
           class="diff-num"
           :class="cell.css"
+          :data-side="cell.side"
           :data-row="row.at"
           :data-change="cell.change || undefined"
           :data-fresh="cell.fresh || undefined"
@@ -115,6 +124,7 @@ const pieces = (line: Line | null) => (line ? paint(line.text, tokensOf(line), l
         :key="thread.id"
         class="diff-thread px-3 py-3"
         :class="mode === 'unified' && ['col-span-full', !wrap && 'sticky start-0 w-[100cqw]']"
+        :data-side="mode === 'split' ? thread.side : undefined"
         :style="mode === 'split' && { gridColumn: thread.side === 'old' ? '1 / 3' : '3 / 5' }"
       >
         <ThreadCard :thread="thread" place="line" :class="mode === 'unified' && 'max-w-3xl'" />

@@ -17,7 +17,7 @@ import ColumnEdge from '@/components/pull/ColumnEdge.vue'
 import FilesView from '@/components/pull/FilesView.vue'
 import PartColumn from '@/components/pull/PartColumn.vue'
 import PartMark from '@/components/pull/PartMark.vue'
-import { fileFilter, parts, pickPart, sheetOpen, showPart } from '@/components/pull/parts'
+import { fileFilter, parts, pickPart, sheetOpen, showPart, toggleColumn } from '@/components/pull/parts'
 import { foldAll } from '@/components/pull/tree'
 import { formatNumber, sides } from '@/locale'
 import { onlyArea, showAllChanges, stepCommits } from '@/stores/pull'
@@ -27,11 +27,6 @@ import { pullPart } from '@/stores/view'
 
 const { t } = useI18n()
 useKeys({
-  parts: (_, index) => {
-    const part = parts.value[index]
-    if (!part) return false
-    pickPart(part.part)
-  },
   commits: [() => stepCommits(-1), () => stepCommits(1)],
   layers: [() => stepLayer(-1), () => stepLayer(1)],
   allChanges: showAllChanges,
@@ -48,6 +43,19 @@ useKeys({
     requestAnimationFrame(() => fileFilter.value?.focus())
   },
 })
+
+// The keys that show and hide the parts work in the sheet too, which as a dialog keeps the keys for what's in it.
+useKeys(
+  {
+    parts: (_, index) => {
+      const part = parts.value[index]
+      if (!part) return false
+      pickPart(part.part)
+    },
+    column: toggleColumn,
+  },
+  { root: useTemplateRef<HTMLElement>('sheet') },
+)
 
 function foldFolders(folded: boolean) {
   showPart('files')
@@ -111,7 +119,7 @@ watchPostEffect(() => {
         :style="{ width: `${columnWidth}px` }"
       >
         <PartColumn>
-          <UTooltip :text="t('pull.panel.hide')">
+          <UTooltip :text="t('pull.panel.hide')" :kbds="kbds('column')">
             <UButton
               color="neutral"
               variant="ghost"
@@ -169,7 +177,7 @@ watchPostEffect(() => {
       }"
     >
       <template #body>
-        <PartColumn />
+        <div ref="sheet" class="contents"><PartColumn /></div>
       </template>
     </UDrawer>
     <AreaCard />

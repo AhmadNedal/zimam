@@ -18,14 +18,22 @@ export const sheetOpen = ref(false)
 /** The files' filter, while the tree is on screen, for `/` to focus. */
 export const fileFilter = shallowRef<HTMLInputElement | null>(null)
 
+/** Whether the column is open: on a narrow screen, the sheet in its place. */
+const columnShown = computed({
+  get: () => (large.value ? columnOpen.value : sheetOpen.value),
+  set: (open: boolean) => {
+    if (large.value) columnOpen.value = open
+    else sheetOpen.value = open
+  },
+})
+
 export function showPart(part: PullPart) {
   pullPart.value = part
-  if (large.value) columnOpen.value = true
-  else sheetOpen.value = true
+  columnShown.value = true
 }
 
 /** The part on screen: the open one, while its column, or on a phone its sheet, is open. */
-export const shownPart = computed(() => ((large.value ? columnOpen.value : sheetOpen.value) ? pullPart.value : null))
+export const shownPart = computed(() => (columnShown.value ? pullPart.value : null))
 // The stack reads its other layers while it's on screen.
 watch(
   () => shownPart.value === 'stack',
@@ -33,9 +41,14 @@ watch(
   { immediate: true },
 )
 
+/** Opens the column at its part, or folds it. */
+export function toggleColumn() {
+  columnShown.value = !columnShown.value
+}
+
 /** Picks a part from the strip or the bar. On a wide screen, picking the open one again folds the column. */
 export function pickPart(part: PullPart) {
-  if (large.value && columnOpen.value && pullPart.value === part) columnOpen.value = false
+  if (large.value && columnShown.value && pullPart.value === part) columnShown.value = false
   else showPart(part)
 }
 
