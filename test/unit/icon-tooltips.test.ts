@@ -2,9 +2,19 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import FilterBar from '@/components/FilterBar.vue'
+import MoreMenu from '@/components/MoreMenu.vue'
+import PostBlock from '@/components/PostBlock.vue'
 import DiffGap, { STEP } from '@/components/pull/DiffGap.vue'
+import SyncStatus from '@/components/SyncStatus.vue'
+import type { Post } from '@/lib/posts'
 import { i18n } from '@/locale'
+import { settings } from '@/stores/settings'
 import { filters, resetFilters } from '@/stores/view'
+
+// jsdom has no media queries.
+vi.hoisted(() => {
+  globalThis.matchMedia = () => ({ matches: true, addEventListener: () => {} }) as unknown as MediaQueryList
+})
 
 // Nuxt UI's components need its Vite plugin. Plain stand-ins do here: a button is a button with its label, and a
 // tooltip a span that says its text.
@@ -36,11 +46,22 @@ vi.mock('@nuxt/ui/components/Icon.vue', stand('span'))
 vi.mock('@nuxt/ui/components/Input.vue', stand('span', ['default', 'trailing']))
 vi.mock('@nuxt/ui/components/Kbd.vue', stand('kbd'))
 vi.mock('@nuxt/ui/components/Popover.vue', stand('span'))
+vi.mock('@nuxt/ui/components/Skeleton.vue', stand('span'))
 vi.mock('@nuxt/ui/components/Tooltip.vue', stand('span'))
 
-/** Each tooltip's text, and the accessible name of the button it wraps. */
+/** Each button's tooltip text, and the button's accessible name. */
 const tips = (wrapper: ReturnType<typeof mount>) =>
-  wrapper.findAll('[data-tip]').map((tip) => [tip.attributes('data-tip'), tip.find('button').attributes('aria-label')])
+  wrapper
+    .findAll('[data-tip]')
+    .filter((tip) => tip.find('button').exists())
+    .map((tip) => [tip.attributes('data-tip'), tip.find('button').attributes('aria-label')])
+
+/** Buttons that show only an icon and say what they do to a screen reader alone. */
+const untipped = (wrapper: ReturnType<typeof mount>) =>
+  wrapper
+    .findAll('button[aria-label]')
+    .filter((button) => !button.text().trim() && !button.element.closest('[data-tip]'))
+    .map((button) => button.attributes('aria-label'))
 
 const gap = (first: boolean, last: boolean) =>
   mount(DiffGap, {
@@ -85,17 +106,53 @@ describe('the search', () => {
   afterEach(() => resetFilters())
 
   it('tips its help', () => {
-    expect(tips(bar())).toEqual([['How to filter by typing', 'How to filter by typing']])
+    const wrapper = bar()
+    expect(untipped(wrapper)).toEqual([])
+    expect(tips(wrapper)).toContainEqual(['How to filter by typing', 'How to filter by typing'])
   })
 
   it('tips the button that clears it, and names it for what it clears', async () => {
     filters.q = 'author:octocat'
     const wrapper = bar()
-    expect(tips(wrapper)).toEqual([
-      ['How to filter by typing', 'How to filter by typing'],
-      ['Clear search', 'Clear search'],
-    ])
+    expect(untipped(wrapper)).toEqual([])
+    expect(tips(wrapper)).toContainEqual(['Clear search', 'Clear search'])
     await wrapper.find('[data-tip="Clear search"] button').trigger('click')
     expect(filters.q).toBe('')
+  })
+})
+
+describe('the other buttons that show only an icon', () => {
+  const bots = settings.bots
+  afterEach(() => {
+    settings.bots = bots
+  })
+
+  it('tip the sync’s refresh', () => {
+    const wrapper = mount(SyncStatus, { global: { plugins: [i18n] } })
+    expect(untipped(wrapper)).toEqual([])
+    expect(tips(wrapper)).toContainEqual(['Refresh now', 'Refresh now'])
+  })
+
+  it('tip a … menu with what it holds', () => {
+    const wrapper = mount(MoreMenu, { props: { items: [], label: 'Fold and unfold' }, global: { plugins: [i18n] } })
+    expect(tips(wrapper)).toEqual([['Fold and unfold', 'Fold and unfold']])
+  })
+
+  it('tip the button that folds a bot’s comment again, once it’s shown by hand', async () => {
+    settings.bots = 'collapse'
+    const post: Post = {
+      id: 'c1',
+      url: 'https://github.com/o/r/pull/1#issuecomment-1',
+      author: { login: 'ci-bot', avatarUrl: '', bot: true },
+      role: null,
+      createdAt: '2026-12-01T10:00:00Z',
+      edited: false,
+      html: '',
+      hidden: null,
+    }
+    const wrapper = mount(PostBlock, { props: { post, place: 'conversation' }, global: { plugins: [i18n] } })
+    await wrapper.find('button').trigger('click')
+    expect(untipped(wrapper)).toEqual([])
+    expect(tips(wrapper)).toContainEqual(['Fold this comment', 'Fold this comment'])
   })
 })
